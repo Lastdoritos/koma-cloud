@@ -1,0 +1,21 @@
+{
+  "name": "Koma Cloud",
+  "short_name": "Koma Cloud",
+  "start_url": "/koma-cloud/",
+  "scope": "/koma-cloud/",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "https://lastdoritos.github.io/koma-cloud/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://lastdoritos.github.io/koma-cloud/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

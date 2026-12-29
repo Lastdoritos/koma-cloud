@@ -233,7 +233,8 @@
       FAVORITES: 'koma_favorites',
       HIDDEN: 'koma_hidden_books',
       FOLDERS: 'koma_folders',
-      BOOK_FOLDERS: 'koma_book_folders'
+      BOOK_FOLDERS: 'koma_book_folders',
+      DRIVE_COVERS: 'koma_drive_covers'
     };
 
     let localBooks = [];
@@ -278,6 +279,18 @@
       const map = getProgressMap();
       map[bookId] = { page, total, updatedAt: Date.now() };
       writeJSON(STORAGE_KEYS.PROGRESS, map);
+    };
+
+    const getDriveCovers = () => readJSON(STORAGE_KEYS.DRIVE_COVERS, {});
+    const saveDriveCover = (bookId, dataUrl) => {
+      if (!dataUrl) return;
+      try {
+        const map = getDriveCovers();
+        map[bookId] = dataUrl;
+        writeJSON(STORAGE_KEYS.DRIVE_COVERS, map);
+      } catch (e) {
+        console.warn('Limite de localStorage atingido ao salvar capa:', e);
+      }
     };
 
     function showToast(msg, isError = false) {
@@ -523,33 +536,48 @@
     async function fetchDriveFiles() {
       if (!accessToken) return;
       try {
-        // Busca PDFs e CBZs (próprios e compartilhados)
         const query = encodeURIComponent("(mimeType = 'application/pdf' or name contains '.cbz' or name contains '.pdf') and trashed = false");
-        const fields = encodeURIComponent("files(id, name, mimeType, size, thumbnailLink, modifiedTime, shared)");
-        const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name`;
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData?.error?.message || `HTTP ${res.status}`);
-        }
-        const data = await res.json();
-        const files = (data.files || []).filter(f => /\.(pdf|cbz)$/i.test(f.name) || f.mimeType === 'application/pdf');
+        const fields = encodeURIComponent("nextPageToken, files(id, name, mimeType, size, thumbnailLink, modifiedTime, shared)");
+        let allFiles = [];
+        let pageToken = null;
+        let pageNum = 0;
 
-        driveBooks = files.map(f => ({
-          id: 'drive_' + f.id,
-          driveFileId: f.id,
-          title: f.name.replace(/\.(pdf|cbz)$/i, ''),
-          format: /\.cbz$/i.test(f.name) ? 'cbz' : 'pdf',
-          source: 'drive',
-          shared: !!f.shared,
-          size: Number(f.size || 0),
-          cover: f.thumbnailLink || null,
-          addedAt: new Date(f.modifiedTime || Date.now()).getTime()
-        }));
+        do {
+          pageNum++;
+          setDriveFeedback(`Buscando arquivos no Google Drive (página ${pageNum}, ${allFiles.length} encontrados)...`, 'info');
+          let url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives&orderBy=name`;
+          if (pageToken) url += `&pageToken=${encodeURIComponent(pageToken)}`;
+
+          const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          const batch = (data.files || []).filter(f => /\.(pdf|cbz)$/i.test(f.name) || f.mimeType === 'application/pdf');
+          allFiles = allFiles.concat(batch);
+          pageToken = data.nextPageToken || null;
+        } while (pageToken);
+
+        const savedCovers = getDriveCovers();
+        driveBooks = allFiles.map(f => {
+          const bookId = 'drive_' + f.id;
+          return {
+            id: bookId,
+            driveFileId: f.id,
+            title: f.name.replace(/\.(pdf|cbz)$/i, ''),
+            format: /\.cbz$/i.test(f.name) ? 'cbz' : 'pdf',
+            source: 'drive',
+            shared: !!f.shared,
+            size: Number(f.size || 0),
+            cover: savedCovers[bookId] || f.thumbnailLink || null,
+            addedAt: new Date(f.modifiedTime || Date.now()).getTime()
+          };
+        });
 
         writeJSON(STORAGE_KEYS.DRIVE_CACHE, driveBooks);
         renderLibrary();
-        setDriveFeedback(`Sincronizado! ${driveBooks.length} quadrinho(s) encontrado(s).`, 'success');
+        setDriveFeedback(`Sincronização completa! ${driveBooks.length} quadrinho(s) encontrado(s) em ${pageNum} página(s).`, 'success');
         showToast(`${driveBooks.length} quadrinhos carregados do Google Drive!`);
       } catch (err) {
         console.error(err);
@@ -893,6 +921,27 @@
         document.getElementById('page-slider').value = currentPage;
         document.getElementById('reader-loading').classList.add('hidden');
         await renderCurrentView();
+
+        // Se for do Drive e estiver sem capa, gera e salva a página 1 em cache local
+        if (book.source === 'drive' && !getDriveCovers()[book.id]) {
+          try {
+            let thumbUrl = null;
+            if (activePdf) {
+              const p1 = await activePdf.getPage(1);
+              const vp = p1.getViewport({ scale: 0.4 });
+              const c = document.createElement('canvas');
+              c.width = vp.width;
+              c.height = vp.height;
+              await p1.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+              thumbUrl = c.toDataURL('image/jpeg', 0.65);
+            }
+            if (thumbUrl) {
+              saveDriveCover(book.id, thumbUrl);
+              book.cover = thumbUrl;
+              writeJSON(STORAGE_KEYS.DRIVE_CACHE, driveBooks);
+            }
+          } catch (e) { console.warn('Não foi possível salvar capa em cache:', e); }
+        }
       } catch (err) {
         console.error(err);
         document.getElementById('reader-loading').classList.add('hidden');
@@ -993,7 +1042,10 @@
       } catch (e) { console.warn(e); }
 
       const cached = readJSON(STORAGE_KEYS.DRIVE_CACHE, []);
-      if (Array.isArray(cached)) driveBooks = cached;
+      const savedCovers = getDriveCovers();
+      if (Array.isArray(cached)) {
+        driveBooks = cached.map(b => ({ ...b, cover: savedCovers[b.id] || b.cover || null }));
+      }
 
       renderFoldersBar();
       renderLibrary();

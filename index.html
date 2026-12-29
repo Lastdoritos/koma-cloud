@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Koma Cloud — Leitor de Quadrinhos PDF</title>
+  <title>Koma Cloud — Leitor de Quadrinhos</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -19,44 +19,45 @@
   </script>
   <!-- PDF.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- JSZip para arquivos .CBZ -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <!-- Google Identity Services (OAuth2 Real) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     body { background-color: #0b0f17; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
     .comic-card:hover .cover-img { transform: scale(1.04); }
     .cover-img { transition: transform 0.25s ease; }
-    /* Scrollbar discreta */
     ::-webkit-scrollbar { width: 8px; height: 8px; }
     ::-webkit-scrollbar-track { background: #0b0f17; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
     ::-webkit-scrollbar-thumb:hover { background: #475569; }
-    #reader-modal canvas { max-width: 100%; height: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
+    #reader-modal canvas, #reader-modal img.comic-page-img { max-width: 100%; height: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
   <!-- Header -->
   <header class="sticky top-0 z-30 bg-[#0b0f17]/90 backdrop-blur border-b border-slate-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 shrink-0">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-emerald-500/20">
           K
         </div>
         <div>
           <h1 class="font-bold text-lg leading-tight tracking-tight">Koma <span class="text-emerald-400">Cloud</span></h1>
-          <p class="text-[11px] text-slate-400 hidden sm:block">Leitor de Quadrinhos PDF (Offline + Google Drive)</p>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Leitor de Quadrinhos (PDF &bull; CBZ &bull; Drive)</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 sm:gap-3 flex-1 max-w-md mx-2">
+      <div class="flex items-center gap-2 flex-1 max-w-md mx-2">
         <input id="search-input" type="text" placeholder="Buscar quadrinho..."
           class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition" />
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0">
         <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-xl border border-slate-700 transition flex items-center gap-2">
-          <span>+ Importar PDF</span>
-          <input id="file-upload" type="file" accept="application/pdf" multiple class="hidden" />
+          <span>+ Importar</span>
+          <input id="file-upload" type="file" accept=".pdf,.cbz,.cbr,application/pdf,application/x-cbz,application/x-cbr" multiple class="hidden" />
         </label>
         <button id="open-drive-modal-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-emerald-600/20">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>
@@ -68,16 +69,27 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-8">
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
 
-    <!-- Filtros -->
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
-        <button data-filter="all" class="filter-btn active px-4 py-1.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Todos</button>
-        <button data-filter="local" class="filter-btn px-4 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Local (Offline)</button>
-        <button data-filter="drive" class="filter-btn px-4 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Google Drive</button>
+    <!-- Filtros principais -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button data-filter="all" class="filter-btn active px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Todos</button>
+        <button data-filter="favorites" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">★ Favoritos</button>
+        <button data-filter="local" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Offline</button>
+        <button data-filter="drive" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Google Drive</button>
+        <button data-filter="hidden" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700">Ocultos</button>
       </div>
-      <div id="library-count" class="text-xs text-slate-400">0 quadrinhos na biblioteca</div>
+      <div id="library-count" class="text-xs text-slate-400">0 quadrinhos</div>
+    </div>
+
+    <!-- Barra de Pastas -->
+    <div class="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-800/80">
+      <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider mr-1">Pastas:</span>
+      <div id="folders-bar" class="flex flex-wrap items-center gap-2"></div>
+      <button id="create-folder-btn" class="px-3 py-1 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-dashed border-emerald-500/40 transition">
+        + Nova Pasta
+      </button>
     </div>
 
     <!-- Continuar Lendo -->
@@ -88,11 +100,13 @@
 
     <!-- Biblioteca -->
     <section class="space-y-4">
-      <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Sua Estante</h2>
+      <div class="flex items-center justify-between">
+        <h2 id="shelf-title" class="text-sm font-semibold uppercase tracking-wider text-slate-400">Sua Estante</h2>
+      </div>
       <div id="library-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5"></div>
       <div id="empty-state" class="hidden text-center py-20 border border-dashed border-slate-800 rounded-2xl bg-slate-900/30">
         <p class="text-slate-300 font-medium mb-1">Nenhum quadrinho encontrado</p>
-        <p class="text-slate-500 text-sm mb-4">Importe um PDF do seu dispositivo ou conecte seu Google Drive acima.</p>
+        <p class="text-slate-500 text-sm">Importe um PDF/CBZ do seu dispositivo ou conecte seu Google Drive acima.</p>
       </div>
     </section>
 
@@ -108,7 +122,7 @@
           </div>
           <div>
             <h3 class="font-bold text-base">Integração Google Drive</h3>
-            <p class="text-xs text-slate-400">Leia seus PDFs direto da nuvem sem ocupar espaço</p>
+            <p class="text-xs text-slate-400">Inclui seus arquivos e arquivos compartilhados com você</p>
           </div>
         </div>
         <button id="close-drive-modal-btn" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
@@ -118,12 +132,12 @@
 
       <div class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google OAuth Client ID <span class="text-slate-500">(termina com .apps.googleusercontent.com)</span></label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google OAuth Client ID <span class="text-slate-500">(.apps.googleusercontent.com)</span></label>
           <input id="drive-client-id" type="text" placeholder="Ex: 905545679073-...apps.googleusercontent.com"
             class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500" />
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google API Key <span class="text-slate-500">(começa com AIza...)</span></label>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google API Key <span class="text-slate-500">(AIza...)</span></label>
           <input id="drive-api-key" type="text" placeholder="Ex: AIzaSy..."
             class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-emerald-500" />
         </div>
@@ -142,21 +156,31 @@
           </button>
         </div>
       </div>
-
-      <p class="text-[11px] text-slate-500 leading-relaxed">
-        Certifique-se de que <strong>Origens JavaScript autorizadas</strong> no Google Cloud Console contém o domínio deste site (sem barra no final).
-      </p>
     </div>
   </div>
 
-  <!-- Modal Leitor de PDF -->
+  <!-- Modal Mover para Pasta -->
+  <div id="move-folder-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#111827] border border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm">Organizar em Pasta</h3>
+        <button id="close-move-modal-btn" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <p id="move-book-title" class="text-xs text-slate-400 truncate"></p>
+      <div id="move-folder-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+      <button id="remove-from-folder-btn" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700 transition">
+        Deixar sem pasta (Raiz)
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal Leitor -->
   <div id="reader-modal" class="fixed inset-0 z-50 hidden bg-[#070a0f] flex flex-col">
-    <!-- Barra superior do leitor -->
     <div class="h-14 bg-[#0d131f] border-b border-slate-800 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-3 min-w-0">
         <button id="close-reader-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 shrink-0">&larr; Voltar</button>
         <div class="truncate">
-          <h3 id="reader-title" class="text-sm font-semibold truncate">Título do Quadrinho</h3>
+          <h3 id="reader-title" class="text-sm font-semibold truncate">Título</h3>
           <p id="reader-source-badge" class="text-[10px] text-emerald-400">Google Drive</p>
         </div>
       </div>
@@ -177,16 +201,14 @@
       </div>
     </div>
 
-    <!-- Área de leitura -->
     <div id="reader-viewport" class="flex-1 overflow-auto flex items-start justify-center p-4 relative select-none">
       <div id="reader-loading" class="hidden absolute inset-0 bg-[#070a0f]/90 flex flex-col items-center justify-center gap-3 z-20">
         <div class="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-        <p id="reader-loading-text" class="text-sm text-slate-300">Carregando PDF...</p>
+        <p id="reader-loading-text" class="text-sm text-slate-300">Carregando...</p>
       </div>
       <div id="pages-container" class="flex items-center justify-center gap-2 mx-auto"></div>
     </div>
 
-    <!-- Barra inferior do leitor -->
     <div id="reader-footer" class="h-14 bg-[#0d131f] border-t border-slate-800 px-4 flex items-center justify-between gap-4 shrink-0">
       <button id="prev-page-btn" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium transition">&larr; Anterior</button>
       <div class="flex items-center gap-3 flex-1 max-w-md">
@@ -201,33 +223,63 @@
   <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden bg-slate-900 border border-emerald-500/40 text-slate-100 text-xs font-medium px-4 py-3 rounded-xl shadow-2xl"></div>
 
   <script>
-    // Configurar Worker do PDF.js
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-    // Estado global
     const STORAGE_KEYS = {
       CLIENT_ID: 'koma_drive_client_id',
       API_KEY: 'koma_drive_api_key',
       PROGRESS: 'koma_reading_progress',
-      DRIVE_CACHE: 'koma_drive_files_cache'
+      DRIVE_CACHE: 'koma_drive_files_cache',
+      FAVORITES: 'koma_favorites',
+      HIDDEN: 'koma_hidden_books',
+      FOLDERS: 'koma_folders',
+      BOOK_FOLDERS: 'koma_book_folders'
     };
 
     let localBooks = [];
     let driveBooks = [];
-    let currentFilter = 'all';
+    let currentFilter = 'all'; // all | favorites | local | drive | hidden
+    let activeFolderId = null; // null = todas
     let accessToken = null;
     let tokenClient = null;
+    let moveTargetBookId = null;
 
     // Estado do leitor
-    let activePdf = null;
     let activeBook = null;
+    let activePdf = null;
+    let activeCbzImages = null; // array de objectURLs
     let currentPage = 1;
     let totalPages = 1;
     let zoomScale = 1.0;
-    let readMode = 'single'; // single | double | webtoon
-    let readDir = 'ltr'; // ltr | rtl
+    let readMode = 'single';
+    let readDir = 'ltr';
 
-    // Helpers de UI
+    // Storage helpers
+    const readJSON = (key, fallback) => {
+      try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(fallback)); }
+      catch { return fallback; }
+    };
+    const writeJSON = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+
+    const getFavorites = () => new Set(readJSON(STORAGE_KEYS.FAVORITES, []));
+    const saveFavorites = (set) => writeJSON(STORAGE_KEYS.FAVORITES, [...set]);
+
+    const getHidden = () => new Set(readJSON(STORAGE_KEYS.HIDDEN, []));
+    const saveHidden = (set) => writeJSON(STORAGE_KEYS.HIDDEN, [...set]);
+
+    const getFolders = () => readJSON(STORAGE_KEYS.FOLDERS, []);
+    const saveFolders = (arr) => writeJSON(STORAGE_KEYS.FOLDERS, arr);
+
+    const getBookFolders = () => readJSON(STORAGE_KEYS.BOOK_FOLDERS, {});
+    const saveBookFolders = (obj) => writeJSON(STORAGE_KEYS.BOOK_FOLDERS, obj);
+
+    const getProgressMap = () => readJSON(STORAGE_KEYS.PROGRESS, {});
+    const saveProgress = (bookId, page, total) => {
+      const map = getProgressMap();
+      map[bookId] = { page, total, updatedAt: Date.now() };
+      writeJSON(STORAGE_KEYS.PROGRESS, map);
+    };
+
     function showToast(msg, isError = false) {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -236,7 +288,7 @@
       }`;
       el.classList.remove('hidden');
       clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.add('hidden'), 3500);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 3800);
     }
 
     function setDriveFeedback(msg, type = 'info') {
@@ -250,18 +302,7 @@
       el.classList.remove('hidden');
     }
 
-    function getProgressMap() {
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.PROGRESS) || '{}'); }
-      catch { return {}; }
-    }
-
-    function saveProgress(bookId, page, total) {
-      const map = getProgressMap();
-      map[bookId] = { page, total, updatedAt: Date.now() };
-      localStorage.setItem(STORAGE_KEYS.PROGRESS, JSON.stringify(map));
-    }
-
-    // IndexedDB para PDFs Offline
+    // === INDEXEDDB ===
     const DB_NAME = 'KomaCloudDB';
     const STORE_NAME = 'pdfs';
 
@@ -309,56 +350,101 @@
       });
     }
 
-    // Gerar capa a partir de ArrayBuffer
-    async function extractCoverDataUrl(arrayBuffer) {
+    // Gerar capa segura (não trava se falhar)
+    async function extractPdfCover(arrayBuffer) {
       try {
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+        const copy = new Uint8Array(arrayBuffer.slice(0));
+        const loadingTask = pdfjsLib.getDocument({ data: copy });
+        const pdf = await loadingTask.promise;
+        const pages = pdf.numPages;
         const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 0.6 });
+        const viewport = page.getViewport({ scale: 0.5 });
         const canvas = document.createElement('canvas');
         canvas.width = viewport.width;
         canvas.height = viewport.height;
-        const ctx = canvas.getContext('2d');
-        await page.render({ canvasContext: ctx, viewport }).promise;
-        return { cover: canvas.toDataURL('image/jpeg', 0.75), pages: pdf.numPages };
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const cover = canvas.toDataURL('image/jpeg', 0.72);
+        await pdf.destroy();
+        return { cover, pages };
       } catch (err) {
-        console.warn('Erro ao gerar capa:', err);
-        return { cover: null, pages: 1 };
+        console.warn('Falha ao gerar capa do PDF:', err);
+        return { cover: null, pages: 0 };
       }
     }
 
-    // Upload de PDFs locais
+    async function extractCbzCover(arrayBuffer) {
+      try {
+        const zip = await JSZip.loadAsync(arrayBuffer);
+        const imageNames = Object.keys(zip.files)
+          .filter(n => !zip.files[n].dir && /\.(jpe?g|png|webp|gif)$/i.test(n))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        if (!imageNames.length) return { cover: null, pages: 0 };
+        const blob = await zip.files[imageNames[0]].async('blob');
+        const cover = await new Promise((res) => {
+          const r = new FileReader();
+          r.onload = () => res(r.result);
+          r.onerror = () => res(null);
+          r.readAsDataURL(blob);
+        });
+        return { cover, pages: imageNames.length };
+      } catch (err) {
+        console.warn('Falha ao gerar capa do CBZ:', err);
+        return { cover: null, pages: 0 };
+      }
+    }
+
+    // === UPLOAD DE PDF / CBZ / CBR ===
     document.getElementById('file-upload').addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
       showToast(`Importando ${files.length} arquivo(s)...`);
+
+      let importedCount = 0;
       for (const file of files) {
-        const buffer = await file.arrayBuffer();
-        const { cover, pages } = await extractCoverDataUrl(buffer);
-        const book = {
-          id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-          title: file.name.replace(/\.pdf$/i, ''),
-          source: 'local',
-          size: file.size,
-          pages,
-          cover,
-          data: buffer,
-          addedAt: Date.now()
-        };
-        await saveLocalPdfToDB(book);
-        localBooks.unshift(book);
+        try {
+          const ext = file.name.split('.').pop().toLowerCase();
+          if (ext === 'cbr') {
+            showToast(`"${file.name}" é .CBR (RAR). Converta para .CBZ ou .PDF para leitura no navegador.`, true);
+            continue;
+          }
+          const buffer = await file.arrayBuffer();
+          let meta = { cover: null, pages: 0 };
+          if (ext === 'cbz') {
+            meta = await extractCbzCover(buffer);
+          } else {
+            meta = await extractPdfCover(buffer);
+          }
+
+          const book = {
+            id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            title: file.name.replace(/\.(pdf|cbz|cbr)$/i, ''),
+            format: ext === 'cbz' ? 'cbz' : 'pdf',
+            source: 'local',
+            size: file.size,
+            pages: meta.pages,
+            cover: meta.cover,
+            data: buffer,
+            addedAt: Date.now()
+          };
+          await saveLocalPdfToDB(book);
+          localBooks.unshift(book);
+          importedCount++;
+        } catch (err) {
+          console.error('Erro ao importar arquivo:', file.name, err);
+          showToast(`Erro ao importar "${file.name}": ${err.message || 'falha desconhecida'}`, true);
+        }
       }
       e.target.value = '';
       renderLibrary();
-      showToast('PDF(s) salvo(s) na sua biblioteca offline!');
+      if (importedCount > 0) {
+        showToast(`${importedCount} quadrinho(s) importado(s) com sucesso!`);
+      }
     });
 
-    // === INTEGRAÇÃO REAL GOOGLE DRIVE ===
+    // === GOOGLE DRIVE ===
     function loadSavedCredentials() {
-      const cid = localStorage.getItem(STORAGE_KEYS.CLIENT_ID) || '';
-      const key = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
-      document.getElementById('drive-client-id').value = cid;
-      document.getElementById('drive-api-key').value = key;
+      document.getElementById('drive-client-id').value = localStorage.getItem(STORAGE_KEYS.CLIENT_ID) || '';
+      document.getElementById('drive-api-key').value = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
     }
 
     document.getElementById('open-drive-modal-btn').addEventListener('click', () => {
@@ -374,16 +460,16 @@
       const cid = document.getElementById('drive-client-id').value.trim();
       const key = document.getElementById('drive-api-key').value.trim();
       if (!cid || !key) {
-        setDriveFeedback('Preencha o Google OAuth Client ID e a Google API Key.', 'error');
+        setDriveFeedback('Preencha o Client ID e a API Key.', 'error');
         return;
       }
       if (cid.startsWith('AIza') || key.includes('.apps.googleusercontent.com')) {
-        setDriveFeedback('Atenção: os campos parecem invertidos! O Client ID termina em .apps.googleusercontent.com e a API Key começa com AIza.', 'error');
+        setDriveFeedback('Os campos parecem invertidos! Client ID (.apps.googleusercontent.com) em cima e API Key (AIza...) em baixo.', 'error');
         return;
       }
       localStorage.setItem(STORAGE_KEYS.CLIENT_ID, cid);
       localStorage.setItem(STORAGE_KEYS.API_KEY, key);
-      setDriveFeedback('Credenciais salvas! Agora clique em "Vincular / Sincronizar Drive".', 'success');
+      setDriveFeedback('Credenciais salvas!', 'success');
     });
 
     document.getElementById('disconnect-drive-btn').addEventListener('click', () => {
@@ -399,102 +485,200 @@
     document.getElementById('connect-drive-btn').addEventListener('click', () => {
       const cid = document.getElementById('drive-client-id').value.trim();
       const key = document.getElementById('drive-api-key').value.trim();
-
       if (!cid || !key) {
         setDriveFeedback('Cole seu Client ID e sua API Key antes de vincular.', 'error');
         return;
       }
       if (cid.startsWith('AIza') || key.includes('.apps.googleusercontent.com')) {
-        setDriveFeedback('Os campos estão invertidos! Coloque o código .apps.googleusercontent.com em cima (Client ID) e o código AIza... em baixo (API Key).', 'error');
+        setDriveFeedback('Os campos estão invertidos!', 'error');
         return;
       }
-
-      // Salva automaticamente
       localStorage.setItem(STORAGE_KEYS.CLIENT_ID, cid);
       localStorage.setItem(STORAGE_KEYS.API_KEY, key);
 
       if (!window.google || !google.accounts || !google.accounts.oauth2) {
-        setDriveFeedback('A biblioteca de login do Google (accounts.google.com/gsi/client) ainda não carregou ou está bloqueada por alguma extensão. Tente desativar bloqueadores e recarregar a página.', 'error');
+        setDriveFeedback('Biblioteca do Google não carregou. Desative bloqueadores ou recarregue a página.', 'error');
         return;
       }
 
-      try {
-        setDriveFeedback('Abrindo janela de login do Google...', 'info');
-        tokenClient = google.accounts.oauth2.initTokenClient({
-          client_id: cid,
-          scope: 'https://www.googleapis.com/auth/drive.readonly',
-          callback: async (tokenResponse) => {
-            if (tokenResponse && tokenResponse.error) {
-              setDriveFeedback(`Erro ao autenticar: ${tokenResponse.error}`, 'error');
-              return;
-            }
-            accessToken = tokenResponse.access_token;
-            document.getElementById('drive-status-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
-            document.getElementById('disconnect-drive-btn').classList.remove('hidden');
-            setDriveFeedback('Conectado! Buscando seus arquivos PDF no Google Drive...', 'success');
-            await fetchDrivePdfs();
+      setDriveFeedback('Abrindo janela de login do Google...', 'info');
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: cid,
+        scope: 'https://www.googleapis.com/auth/drive.readonly',
+        callback: async (tokenResponse) => {
+          if (tokenResponse && tokenResponse.error) {
+            setDriveFeedback(`Erro ao autenticar: ${tokenResponse.error}`, 'error');
+            return;
           }
-        });
-        tokenClient.requestAccessToken({ prompt: accessToken ? '' : 'select_account' });
-      } catch (err) {
-        console.error(err);
-        setDriveFeedback(`Erro ao iniciar OAuth2: ${err.message}`, 'error');
-      }
+          accessToken = tokenResponse.access_token;
+          document.getElementById('drive-status-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+          document.getElementById('disconnect-drive-btn').classList.remove('hidden');
+          setDriveFeedback('Conectado! Buscando seus arquivos (incluindo compartilhados)...', 'success');
+          await fetchDriveFiles();
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: accessToken ? '' : 'select_account' });
     });
 
-    async function fetchDrivePdfs() {
+    async function fetchDriveFiles() {
       if (!accessToken) return;
       try {
-        const query = encodeURIComponent("mimeType = 'application/pdf' and trashed = false");
-        const fields = encodeURIComponent("files(id, name, size, thumbnailLink, modifiedTime)");
-        const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=100&orderBy=name`;
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
+        // Busca PDFs e CBZs (próprios e compartilhados)
+        const query = encodeURIComponent("(mimeType = 'application/pdf' or name contains '.cbz' or name contains '.pdf') and trashed = false");
+        const fields = encodeURIComponent("files(id, name, mimeType, size, thumbnailLink, modifiedTime, shared)");
+        const url = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=${fields}&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&orderBy=name`;
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           throw new Error(errData?.error?.message || `HTTP ${res.status}`);
         }
         const data = await res.json();
-        const files = data.files || [];
+        const files = (data.files || []).filter(f => /\.(pdf|cbz)$/i.test(f.name) || f.mimeType === 'application/pdf');
 
         driveBooks = files.map(f => ({
           id: 'drive_' + f.id,
           driveFileId: f.id,
-          title: f.name.replace(/\.pdf$/i, ''),
+          title: f.name.replace(/\.(pdf|cbz)$/i, ''),
+          format: /\.cbz$/i.test(f.name) ? 'cbz' : 'pdf',
           source: 'drive',
+          shared: !!f.shared,
           size: Number(f.size || 0),
           cover: f.thumbnailLink || null,
           addedAt: new Date(f.modifiedTime || Date.now()).getTime()
         }));
 
-        localStorage.setItem(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(driveBooks));
+        writeJSON(STORAGE_KEYS.DRIVE_CACHE, driveBooks);
         renderLibrary();
-        setDriveFeedback(`Sincronização concluída! ${driveBooks.length} PDF(s) encontrado(s) no seu Google Drive.`, 'success');
+        setDriveFeedback(`Sincronizado! ${driveBooks.length} quadrinho(s) encontrado(s).`, 'success');
         showToast(`${driveBooks.length} quadrinhos carregados do Google Drive!`);
       } catch (err) {
         console.error(err);
-        setDriveFeedback(`Erro ao listar arquivos do Drive: ${err.message}`, 'error');
+        setDriveFeedback(`Erro ao listar arquivos: ${err.message}`, 'error');
       }
     }
 
-    // Renderizar Biblioteca
+    // === PASTAS ===
+    document.getElementById('create-folder-btn').addEventListener('click', () => {
+      const name = prompt('Nome da nova pasta (ex: DC Comics, Mangás, Lidos):');
+      if (!name || !name.trim()) return;
+      const folders = getFolders();
+      folders.push({ id: 'folder_' + Date.now(), name: name.trim() });
+      saveFolders(folders);
+      renderFoldersBar();
+      showToast(`Pasta "${name.trim()}" criada!`);
+    });
+
+    function renderFoldersBar() {
+      const bar = document.getElementById('folders-bar');
+      const folders = getFolders();
+
+      let html = `
+        <button data-folder="" class="folder-pill px-3 py-1 rounded-lg text-xs font-medium transition ${
+          activeFolderId === null ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-900 text-slate-400 border border-slate-800 hover:bg-slate-800'
+        }">Todas</button>
+      `;
+      folders.forEach(f => {
+        const isActive = activeFolderId === f.id;
+        html += `
+          <div class="flex items-center rounded-lg border overflow-hidden ${isActive ? 'bg-emerald-500/20 border-emerald-500/40' : 'bg-slate-900 border-slate-800'}">
+            <button data-folder="${f.id}" class="folder-pill px-3 py-1 text-xs font-medium ${isActive ? 'text-emerald-300' : 'text-slate-300 hover:text-white'}">
+              📁 ${f.name}
+            </button>
+            <button data-del-folder="${f.id}" class="del-folder-btn px-1.5 py-1 text-[10px] text-slate-500 hover:text-red-400" title="Excluir pasta">✕</button>
+          </div>
+        `;
+      });
+      bar.innerHTML = html;
+
+      bar.querySelectorAll('.folder-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeFolderId = btn.dataset.folder || null;
+          renderFoldersBar();
+          renderLibrary();
+        });
+      });
+
+      bar.querySelectorAll('.del-folder-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const fid = btn.dataset.delFolder;
+          if (!confirm('Excluir esta pasta? Os quadrinhos continuarão na estante.')) return;
+          saveFolders(getFolders().filter(f => f.id !== fid));
+          const map = getBookFolders();
+          Object.keys(map).forEach(k => { if (map[k] === fid) delete map[k]; });
+          saveBookFolders(map);
+          if (activeFolderId === fid) activeFolderId = null;
+          renderFoldersBar();
+          renderLibrary();
+        });
+      });
+    }
+
+    function openMoveFolderModal(book) {
+      moveTargetBookId = book.id;
+      document.getElementById('move-book-title').textContent = book.title;
+      const list = document.getElementById('move-folder-list');
+      const folders = getFolders();
+      const currentFid = getBookFolders()[book.id];
+
+      if (!folders.length) {
+        list.innerHTML = `<p class="text-xs text-slate-500 text-center py-4">Você ainda não criou nenhuma pasta. Clique em "+ Nova Pasta" na tela inicial.</p>`;
+      } else {
+        list.innerHTML = folders.map(f => `
+          <button data-target-folder="${f.id}" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium border transition flex items-center justify-between ${
+            currentFid === f.id ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-200 hover:border-emerald-500/40'
+          }">
+            <span>📁 ${f.name}</span>
+            ${currentFid === f.id ? '<span>✓</span>' : ''}
+          </button>
+        `).join('');
+        list.querySelectorAll('[data-target-folder]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const map = getBookFolders();
+            map[moveTargetBookId] = btn.dataset.targetFolder;
+            saveBookFolders(map);
+            document.getElementById('move-folder-modal').classList.add('hidden');
+            renderLibrary();
+            showToast('Quadrinho movido para a pasta!');
+          });
+        });
+      }
+      document.getElementById('move-folder-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('close-move-modal-btn').addEventListener('click', () => {
+      document.getElementById('move-folder-modal').classList.add('hidden');
+    });
+
+    document.getElementById('remove-from-folder-btn').addEventListener('click', () => {
+      if (!moveTargetBookId) return;
+      const map = getBookFolders();
+      delete map[moveTargetBookId];
+      saveBookFolders(map);
+      document.getElementById('move-folder-modal').classList.add('hidden');
+      renderLibrary();
+      showToast('Removido da pasta.');
+    });
+
+    // === RENDER BIBLIOTECA ===
     function formatBytes(bytes) {
       if (!bytes) return '';
       const mb = bytes / (1024 * 1024);
       return mb >= 1 ? `${mb.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`;
     }
 
-    function createCardHTML(book, progress) {
+    function createCardHTML(book, progress, favs, hiddens, folderMap) {
+      const isFav = favs.has(book.id);
+      const isHidden = hiddens.has(book.id);
       const pct = progress && progress.total ? Math.min(100, Math.round((progress.page / progress.total) * 100)) : 0;
       const badge = book.source === 'drive'
-        ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Drive</span>`
-        : `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Offline</span>`;
+        ? `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${book.shared ? 'Compart.' : 'Drive'}</span>`
+        : `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">${(book.format || 'pdf').toUpperCase()}</span>`;
 
       const coverContent = book.cover
         ? `<img src="${book.cover}" alt="${book.title}" referrerpolicy="no-referrer" class="cover-img w-full h-full object-cover" />`
         : `<div class="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 flex flex-col items-center justify-center p-4 text-center">
-             <div class="w-10 h-12 border-2 border-emerald-500/50 rounded flex items-center justify-center text-emerald-400 text-xs font-bold mb-2">PDF</div>
+             <div class="w-10 h-12 border-2 border-emerald-500/50 rounded flex items-center justify-center text-emerald-400 text-xs font-bold mb-2">${(book.format || 'pdf').toUpperCase()}</div>
              <span class="text-xs text-slate-300 font-medium line-clamp-3">${book.title}</span>
            </div>`;
 
@@ -502,8 +686,14 @@
         <div class="comic-card group relative bg-slate-900 border border-slate-800 hover:border-emerald-500/50 rounded-2xl overflow-hidden cursor-pointer transition flex flex-col" data-id="${book.id}">
           <div class="aspect-[2/3] w-full overflow-hidden relative bg-slate-950">
             ${coverContent}
-            <div class="absolute top-2 left-2">${badge}</div>
-            ${book.source === 'local' ? `<button class="delete-btn opacity-0 group-hover:opacity-100 absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white text-xs flex items-center justify-center transition" data-delete-id="${book.id}" title="Remover">✕</button>` : ''}
+            <div class="absolute top-2 left-2 flex items-center gap-1">${badge}</div>
+            <!-- Ações rápidas no topo direito -->
+            <div class="absolute top-2 right-2 flex flex-col gap-1">
+              <button class="fav-btn w-7 h-7 rounded-lg bg-black/70 hover:bg-amber-500/30 text-xs flex items-center justify-center transition ${isFav ? 'text-amber-400' : 'text-slate-400 opacity-0 group-hover:opacity-100'}" data-fav-id="${book.id}" title="Favoritar">${isFav ? '★' : '☆'}</button>
+              <button class="folder-btn opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg bg-black/70 hover:bg-slate-700 text-slate-200 text-xs flex items-center justify-center transition" data-move-id="${book.id}" title="Mover para pasta">📁</button>
+              <button class="hide-btn opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg bg-black/70 hover:bg-slate-700 text-slate-200 text-xs flex items-center justify-center transition" data-hide-id="${book.id}" title="${isHidden ? 'Mostrar novamente' : 'Ocultar'}">${isHidden ? '👁' : '🚫'}</button>
+              ${book.source === 'local' ? `<button class="delete-btn opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white text-xs flex items-center justify-center transition" data-delete-id="${book.id}" title="Remover">✕</button>` : ''}
+            </div>
             ${pct > 0 ? `<div class="absolute bottom-0 inset-x-0 h-1.5 bg-slate-950/80"><div class="h-full bg-emerald-400" style="width:${pct}%"></div></div>` : ''}
           </div>
           <div class="p-3 flex-1 flex flex-col justify-between gap-1">
@@ -520,13 +710,32 @@
     function renderLibrary() {
       const search = document.getElementById('search-input').value.trim().toLowerCase();
       const progressMap = getProgressMap();
+      const favs = getFavorites();
+      const hiddens = getHidden();
+      const folderMap = getBookFolders();
 
       let all = [...localBooks, ...driveBooks];
-      if (currentFilter === 'local') all = localBooks;
-      if (currentFilter === 'drive') all = driveBooks;
-      if (search) all = all.filter(b => b.title.toLowerCase().includes(search));
 
-      document.getElementById('library-count').textContent = `${all.length} quadrinho(s) na biblioteca`;
+      if (currentFilter === 'hidden') {
+        all = all.filter(b => hiddens.has(b.id));
+      } else {
+        all = all.filter(b => !hiddens.has(b.id));
+        if (currentFilter === 'favorites') all = all.filter(b => favs.has(b.id));
+        if (currentFilter === 'local') all = localBooks.filter(b => !hiddens.has(b.id));
+        if (currentFilter === 'drive') all = driveBooks.filter(b => !hiddens.has(b.id));
+      }
+
+      if (activeFolderId) {
+        all = all.filter(b => folderMap[b.id] === activeFolderId);
+      }
+
+      if (search) {
+        all = all.filter(b => b.title.toLowerCase().includes(search));
+      }
+
+      document.getElementById('library-count').textContent = `${all.length} quadrinho(s)`;
+      const folderName = activeFolderId ? (getFolders().find(f => f.id === activeFolderId)?.name || 'Pasta') : null;
+      document.getElementById('shelf-title').textContent = currentFilter === 'hidden' ? 'Itens Ocultos' : (folderName ? `Pasta: ${folderName}` : 'Sua Estante');
 
       const grid = document.getElementById('library-grid');
       const empty = document.getElementById('empty-state');
@@ -536,7 +745,7 @@
         empty.classList.remove('hidden');
       } else {
         empty.classList.add('hidden');
-        grid.innerHTML = all.map(b => createCardHTML(b, progressMap[b.id])).join('');
+        grid.innerHTML = all.map(b => createCardHTML(b, progressMap[b.id], favs, hiddens, folderMap)).join('');
       }
 
       // Continuar lendo
@@ -544,24 +753,58 @@
                       .sort((a, b) => (progressMap[b.id].updatedAt || 0) - (progressMap[a.id].updatedAt || 0))
                       .slice(0, 6);
       const contSection = document.getElementById('continue-section');
-      if (cont.length && !search) {
+      if (cont.length && !search && currentFilter !== 'hidden' && !activeFolderId) {
         contSection.classList.remove('hidden');
-        document.getElementById('continue-grid').innerHTML = cont.map(b => createCardHTML(b, progressMap[b.id])).join('');
+        document.getElementById('continue-grid').innerHTML = cont.map(b => createCardHTML(b, progressMap[b.id], favs, hiddens, folderMap)).join('');
       } else {
         contSection.classList.add('hidden');
       }
 
-      // Bind clique nos cards
+      // Eventos
       document.querySelectorAll('.comic-card').forEach(card => {
         card.addEventListener('click', (e) => {
-          if (e.target.closest('.delete-btn')) return;
-          const id = card.dataset.id;
-          const book = [...localBooks, ...driveBooks].find(b => b.id === id);
+          if (e.target.closest('button')) return;
+          const book = [...localBooks, ...driveBooks].find(b => b.id === card.dataset.id);
           if (book) openReader(book);
         });
       });
 
-      // Bind delete local
+      document.querySelectorAll('.fav-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.favId;
+          const s = getFavorites();
+          if (s.has(id)) s.delete(id); else s.add(id);
+          saveFavorites(s);
+          renderLibrary();
+        });
+      });
+
+      document.querySelectorAll('.hide-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.hideId;
+          const s = getHidden();
+          if (s.has(id)) {
+            s.delete(id);
+            showToast('Quadrinho restaurado para a estante.');
+          } else {
+            s.add(id);
+            showToast('Quadrinho ocultado. Veja na aba "Ocultos".');
+          }
+          saveHidden(s);
+          renderLibrary();
+        });
+      });
+
+      document.querySelectorAll('.folder-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const book = [...localBooks, ...driveBooks].find(b => b.id === btn.dataset.moveId);
+          if (book) openMoveFolderModal(book);
+        });
+      });
+
       document.querySelectorAll('.delete-btn').forEach(btn => {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
@@ -574,13 +817,12 @@
       });
     }
 
-    // Filtros e busca
     document.querySelectorAll('.filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.filter-btn').forEach(b => {
-          b.className = 'filter-btn px-4 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
+          b.className = 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
         });
-        btn.className = 'filter-btn active px-4 py-1.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        btn.className = 'filter-btn active px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
         currentFilter = btn.dataset.filter;
         renderLibrary();
       });
@@ -588,9 +830,19 @@
 
     document.getElementById('search-input').addEventListener('input', renderLibrary);
 
-    // === LEITOR DE PDF ===
+    // === LEITOR (PDF & CBZ) ===
+    function cleanupCbzUrls() {
+      if (activeCbzImages) {
+        activeCbzImages.forEach(u => URL.revokeObjectURL(u));
+        activeCbzImages = null;
+      }
+    }
+
     async function openReader(book) {
       activeBook = book;
+      activePdf = null;
+      cleanupCbzUrls();
+
       document.getElementById('reader-title').textContent = book.title;
       document.getElementById('reader-source-badge').textContent = book.source === 'drive' ? 'Google Drive (Nuvem)' : 'Armazenamento Offline';
       document.getElementById('reader-modal').classList.remove('hidden');
@@ -598,28 +850,41 @@
       document.getElementById('pages-container').innerHTML = '';
 
       try {
-        let pdfData;
+        let buffer;
         if (book.source === 'local') {
-          pdfData = book.data.slice(0);
+          buffer = book.data.slice(0);
         } else {
           if (!accessToken) {
             document.getElementById('reader-loading').classList.add('hidden');
             document.getElementById('reader-modal').classList.add('hidden');
             document.getElementById('drive-modal').classList.remove('hidden');
-            setDriveFeedback('Sua sessão do Google Drive expirou. Clique em "Vincular / Sincronizar Drive" novamente para abrir este PDF.', 'error');
+            setDriveFeedback('Sessão expirada. Clique em "Vincular / Sincronizar Drive" novamente.', 'error');
             return;
           }
-          document.getElementById('reader-loading-text').textContent = 'Baixando stream do Google Drive...';
-          const res = await fetch(`https://www.googleapis.com/drive/v3/files/${book.driveFileId}?alt=media`, {
+          document.getElementById('reader-loading-text').textContent = 'Carregando da nuvem...';
+          const res = await fetch(`https://www.googleapis.com/drive/v3/files/${book.driveFileId}?alt=media&supportsAllDrives=true`, {
             headers: { Authorization: `Bearer ${accessToken}` }
           });
-          if (!res.ok) throw new Error(`Erro ao abrir PDF do Drive (HTTP ${res.status})`);
-          pdfData = await res.arrayBuffer();
+          if (!res.ok) throw new Error(`Erro ao abrir arquivo do Drive (HTTP ${res.status})`);
+          buffer = await res.arrayBuffer();
         }
 
-        document.getElementById('reader-loading-text').textContent = 'Renderizando páginas...';
-        activePdf = await pdfjsLib.getDocument({ data: pdfData }).promise;
-        totalPages = activePdf.numPages;
+        document.getElementById('reader-loading-text').textContent = 'Preparando páginas...';
+        if (book.format === 'cbz') {
+          const zip = await JSZip.loadAsync(buffer);
+          const names = Object.keys(zip.files)
+            .filter(n => !zip.files[n].dir && /\.(jpe?g|png|webp|gif)$/i.test(n))
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          if (!names.length) throw new Error('Nenhuma imagem encontrada dentro do .CBZ');
+          activeCbzImages = await Promise.all(names.map(async n => {
+            const blob = await zip.files[n].async('blob');
+            return URL.createObjectURL(blob);
+          }));
+          totalPages = activeCbzImages.length;
+        } else {
+          activePdf = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+          totalPages = activePdf.numPages;
+        }
 
         const prog = getProgressMap()[book.id];
         currentPage = (prog && prog.page >= 1 && prog.page <= totalPages) ? prog.page : 1;
@@ -631,11 +896,18 @@
       } catch (err) {
         console.error(err);
         document.getElementById('reader-loading').classList.add('hidden');
-        showToast(err.message || 'Erro ao abrir PDF.', true);
+        showToast(err.message || 'Erro ao abrir quadrinho.', true);
       }
     }
 
-    async function renderPageToCanvas(pageNum) {
+    async function renderPageElement(pageNum) {
+      if (activeCbzImages) {
+        const img = document.createElement('img');
+        img.src = activeCbzImages[pageNum - 1];
+        img.className = 'comic-page-img rounded bg-white';
+        img.style.width = `${Math.round(800 * zoomScale)}px`;
+        return img;
+      }
       const page = await activePdf.getPage(pageNum);
       const baseScale = window.innerWidth < 768 ? 1.0 : 1.35;
       const viewport = page.getViewport({ scale: baseScale * zoomScale });
@@ -643,13 +915,12 @@
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       canvas.className = 'rounded bg-white';
-      const ctx = canvas.getContext('2d');
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
       return canvas;
     }
 
     async function renderCurrentView() {
-      if (!activePdf) return;
+      if (!activePdf && !activeCbzImages) return;
       const container = document.getElementById('pages-container');
       const footer = document.getElementById('reader-footer');
       container.innerHTML = '';
@@ -658,8 +929,7 @@
         container.className = 'flex flex-col items-center gap-3 mx-auto w-full';
         footer.classList.add('hidden');
         for (let p = 1; p <= totalPages; p++) {
-          const c = await renderPageToCanvas(p);
-          container.appendChild(c);
+          container.appendChild(await renderPageElement(p));
         }
         saveProgress(activeBook.id, currentPage, totalPages);
         return;
@@ -669,14 +939,11 @@
       container.className = `flex items-center justify-center gap-2 mx-auto ${readDir === 'rtl' ? 'flex-row-reverse' : 'flex-row'}`;
 
       if (readMode === 'double' && currentPage < totalPages) {
-        const c1 = await renderPageToCanvas(currentPage);
-        const c2 = await renderPageToCanvas(currentPage + 1);
-        container.appendChild(c1);
-        container.appendChild(c2);
+        container.appendChild(await renderPageElement(currentPage));
+        container.appendChild(await renderPageElement(currentPage + 1));
         document.getElementById('page-indicator').textContent = `${currentPage}-${currentPage + 1} / ${totalPages}`;
       } else {
-        const c1 = await renderPageToCanvas(currentPage);
-        container.appendChild(c1);
+        container.appendChild(await renderPageElement(currentPage));
         document.getElementById('page-indicator').textContent = `${currentPage} / ${totalPages}`;
       }
 
@@ -686,7 +953,7 @@
     }
 
     function changePage(delta) {
-      if (!activePdf || readMode === 'webtoon') return;
+      if ((!activePdf && !activeCbzImages) || readMode === 'webtoon') return;
       const step = readMode === 'double' ? 2 : 1;
       const next = Math.max(1, Math.min(totalPages, currentPage + delta * step));
       if (next !== currentPage) {
@@ -698,38 +965,17 @@
     document.getElementById('close-reader-btn').addEventListener('click', () => {
       document.getElementById('reader-modal').classList.add('hidden');
       activePdf = null;
+      cleanupCbzUrls();
       renderLibrary();
     });
 
     document.getElementById('prev-page-btn').addEventListener('click', () => changePage(readDir === 'rtl' ? 1 : -1));
     document.getElementById('next-page-btn').addEventListener('click', () => changePage(readDir === 'rtl' ? -1 : 1));
-
-    document.getElementById('page-slider').addEventListener('input', (e) => {
-      currentPage = Number(e.target.value);
-      renderCurrentView();
-    });
-
-    document.getElementById('reader-mode').addEventListener('change', (e) => {
-      readMode = e.target.value;
-      renderCurrentView();
-    });
-
-    document.getElementById('reader-dir').addEventListener('change', (e) => {
-      readDir = e.target.value;
-      renderCurrentView();
-    });
-
-    document.getElementById('zoom-in-btn').addEventListener('click', () => {
-      zoomScale = Math.min(2.5, +(zoomScale + 0.15).toFixed(2));
-      document.getElementById('zoom-label').textContent = `${Math.round(zoomScale * 100)}%`;
-      renderCurrentView();
-    });
-
-    document.getElementById('zoom-out-btn').addEventListener('click', () => {
-      zoomScale = Math.max(0.5, +(zoomScale - 0.15).toFixed(2));
-      document.getElementById('zoom-label').textContent = `${Math.round(zoomScale * 100)}%`;
-      renderCurrentView();
-    });
+    document.getElementById('page-slider').addEventListener('input', (e) => { currentPage = Number(e.target.value); renderCurrentView(); });
+    document.getElementById('reader-mode').addEventListener('change', (e) => { readMode = e.target.value; renderCurrentView(); });
+    document.getElementById('reader-dir').addEventListener('change', (e) => { readDir = e.target.value; renderCurrentView(); });
+    document.getElementById('zoom-in-btn').addEventListener('click', () => { zoomScale = Math.min(2.5, +(zoomScale + 0.15).toFixed(2)); document.getElementById('zoom-label').textContent = `${Math.round(zoomScale * 100)}%`; renderCurrentView(); });
+    document.getElementById('zoom-out-btn').addEventListener('click', () => { zoomScale = Math.max(0.5, +(zoomScale - 0.15).toFixed(2)); document.getElementById('zoom-label').textContent = `${Math.round(zoomScale * 100)}%`; renderCurrentView(); });
 
     document.addEventListener('keydown', (e) => {
       if (document.getElementById('reader-modal').classList.contains('hidden')) return;
@@ -738,7 +984,7 @@
       if (e.key === 'ArrowLeft') changePage(readDir === 'rtl' ? 1 : -1);
     });
 
-    // Inicialização
+    // Init
     (async function init() {
       loadSavedCredentials();
       try {
@@ -746,11 +992,10 @@
         localBooks.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
       } catch (e) { console.warn(e); }
 
-      try {
-        const cached = JSON.parse(localStorage.getItem(STORAGE_KEYS.DRIVE_CACHE) || '[]');
-        if (Array.isArray(cached)) driveBooks = cached;
-      } catch {}
+      const cached = readJSON(STORAGE_KEYS.DRIVE_CACHE, []);
+      if (Array.isArray(cached)) driveBooks = cached;
 
+      renderFoldersBar();
       renderLibrary();
     })();
   </script>

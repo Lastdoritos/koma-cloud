@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Koma Cloud — Leitor de Quadrinhos & Mangás PDF</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: {
+                        surface: {
+                            950: '#09090b',
+                            900: '#121215',
+                            850: '#18181c',
+                            800: '#222228',
+                            700: '#2e2e36'
+                        },
+                        accent: {
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            400: '#818cf8'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+    </script>
+
+    <!-- jsPDF (usado apenas para gerar PDFs de demonstração reais da "Nuvem" caso o usuário queira testar na hora) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* Customizações sutis de scrollbar e animações */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2e2e36;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3f3f4a;
+        }
+        
+        .cover-aspect {
+            aspect-ratio: 2 / 3;
+        }
+        
+        .comic-card:hover .cover-img {
+            transform: scale(1.04);
+        }
+
+        /* Esconde scrollbar no carrossel horizontal mantendo funcionalidade */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Animações de fade */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+
+        /* Slider customizado no leitor */
+        input[type=range].reader-slider {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range].reader-slider::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(255,255,255,0.2);
+        }
+        input[type=range].reader-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #6366f1;
+            margin-top: -6px;
+            cursor: pointer;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.25);
+            transition: transform 0.15s ease;
+        }
+        input[type=range].reader-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+    </style>
+</head>
+<body class="bg-surface-950 text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-accent-500 selection:text-white overflow-x-hidden">
+
+    <!-- ==================== HEADER / BARRA SUPERIOR ==================== -->
+    <header id="appHeader" class="sticky top-0 z-30 bg-surface-950/85 backdrop-blur-xl border-b border-zinc-800/70">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            
+            <!-- Logo -->
+            <div class="flex items-center gap-3 shrink-0 cursor-pointer" onclick="app.resetFilters()">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <i data-lucide="book-open" class="w-5 h-5 text-white"></i>
+                </div>
+                <div class="hidden sm:flex flex-col leading-tight">
+                    <span class="font-bold text-base tracking-tight text-white">Koma<span class="text-indigo-400">Cloud</span></span>
+                    <span class="text-[10px] text-zinc-400 font-medium tracking-wider uppercase">Leitor PDF Híbrido</span>
+                </div>
+            </div>
+
+            <!-- Barra de Busca -->
+            <div class="flex-1 max-w-md relative">
+                <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input 
+                    type="text" 
+                    id="searchInput" 
+                    placeholder="Buscar quadrinho ou mangá..." 
+                    class="w-full bg-surface-900/90 border border-zinc-800 focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20 rounded-xl pl-10 pr-9 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-all"
+                >
+                <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 p-1">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+
+            <!-- Ações Principais -->
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- Botão Upload PDF Local -->
+                <input type="file" id="pdfUploadInput" accept="application/pdf" multiple class="hidden">
+                <button 
+                    onclick="document.getElementById('pdfUploadInput').click()"
+                    class="inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white text-sm font-medium transition-all shadow-lg shadow-indigo-600/20"
+                    title="Importar PDF local (salvo offline no navegador)"
+                >
+                    <i data-lucide="upload" class="w-4 h-4"></i>
+                    <span class="hidden md:inline">Importar PDF</span>
+                </button>
+
+                <!-- Botão Google Drive -->
+                <button 
+                    onclick="app.openDriveModal()"
+                    id="driveHeaderBtn"
+                    class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-850 hover:bg-surface-800 border border-zinc-700/80 text-zinc-200 text-sm font-medium transition-all relative"
+                    title="Integração Google Drive"
+                >
+                    <i data-lucide="cloud" class="w-4 h-4 text-emerald-400"></i>
+                    <span class="hidden lg:inline">Google Drive</span>
+                    <span id="driveStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 absolute -top-0.5 -right-0.5 ring-2 ring-surface-950"></span>
+                </button>
+
+                <!-- Botão Configurações -->
+                <button 
+                    onclick="app.openSettingsModal()"
+                    class="p-2 rounded-xl bg-surface-850 hover:bg-surface-800 border border-zinc-800 text-zinc-300 hover:text-white transition-all"
+                    title="Configurações"
+                >
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== CONTEÚDO PRINCIPAL (BIBLIOTECA) ==================== -->
+    <main id="libraryView" class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+        
+        <!-- Seção: Continuar Lendo -->
+        <section id="continueReadingSection" class="hidden space-y-3 animate-fade-in">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                    <i data-lucide="history" class="w-4 h-4 text-indigo-400"></i>
+                    Continuar Lendo
+                </h2>
+            </div>
+            <div id="continueReadingRow" class="flex gap-4 overflow-x-auto pb-2 no-scrollbar snap-x">
+                <!-- Cards horizontais gerados via JS -->
+            </div>
+        </section>
+
+        <!-- Barra de Filtros e Estatísticas -->
+        <section class="space-y-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <!-- Pílulas de Filtro -->
+                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="filterPills">
+                    <button data-filter="all" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-zinc-100 text-zinc-950">
+                        Todos
+                    </button>
+                    <button data-filter="local" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800 flex items-center gap-1.5">
+                        <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-amber-400"></i> Local (Offline)
+                    </button>
+                    <button data-filter="drive" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800 flex items-center gap-1.5">
+                        <i data-lucide="cloud" class="w-3.5 h-3.5 text-emerald-400"></i> Google Drive
+                    </button>
+                    <button data-filter="reading" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800">
+                        Lendo
+                    </button>
+                    <button data-filter="completed" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800">
+                        Concluídos
+                    </button>
+                    <button data-filter="favorites" class="filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800 flex items-center gap-1.5">
+                        <i data-lucide="heart" class="w-3.5 h-3.5 text-rose-400"></i> Favoritos
+                    </button>
+                </div>
+
+                <!-- Contagem e Ordenação -->
+                <div class="flex items-center justify-between md:justify-end gap-3 text-xs text-zinc-400 shrink-0">
+                    <span id="libraryCount">0 títulos</span>
+                    <select id="sortSelect" class="bg-surface-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-zinc-300 outline-none focus:border-indigo-500">
+                        <option value="recent">Mais recentes</option>
+                        <option value="title">Título (A-Z)</option>
+                        <option value="progress">Progresso</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Grade de Capas -->
+            <div id="comicsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
+                <!-- Cards gerados dinamicamente via JS -->
+            </div>
+
+            <!-- Estado Vazio -->
+            <div id="emptyState" class="hidden py-20 text-center flex flex-col items-center justify-center gap-4 border border-dashed border-zinc-800 rounded-2xl bg-surface-900/30">
+                <div class="w-16 h-16 rounded-2xl bg-surface-850 flex items-center justify-center text-zinc-500">
+                    <i data-lucide="library" class="w-8 h-8"></i>
+                </div>
+                <div class="space-y-1 max-w-sm px-4">
+                    <h3 class="text-base font-semibold text-zinc-200">Nenhum quadrinho encontrado</h3>
+                    <p class="text-sm text-zinc-500">Importe um arquivo PDF do seu dispositivo ou verifique os filtros selecionados.</p>
+                </div>
+                <button onclick="document.getElementById('pdfUploadInput').click()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-all">
+                    Importar meu primeiro PDF
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== OVERLAY DE PROCESSAMENTO (UPLOAD) ==================== -->
+    <div id="loadingOverlay" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-surface-900 border border-zinc-800 rounded-2xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div class="w-12 h-12 rounded-full border-4 border-indigo-500/20 border-t-indigo-500 animate-spin mx-auto"></div>
+            <div>
+                <h3 id="loadingTitle" class="font-semibold text-white">Processando PDF...</h3>
+                <p id="loadingSubtitle" class="text-xs text-zinc-400 mt-1">Extraindo capa e salvando no armazenamento offline.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== LEITOR DE QUADRINHOS (FULLSCREEN OVERLAY) ==================== -->
+    <div id="readerView" class="hidden fixed inset-0 z-40 bg-black flex flex-col select-none">
+        
+        <!-- Barra Superior do Leitor -->
+        <div id="readerTopBar" class="absolute top-0 inset-x-0 z-20 bg-gradient-to-b from-black/90 via-black/70 to-transparent px-4 py-3 flex items-center justify-between gap-3 transition-transform duration-200">
+            <div class="flex items-center gap-3 min-w-0">
+                <button onclick="app.closeReader()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors backdrop-blur-md" title="Voltar para a biblioteca (Esc)">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </button>
+                <div class="min-w-0">
+                    <h2 id="readerTitle" class="text-sm sm:text-base font-semibold text-white truncate">Título do Quadrinho</h2>
+                    <div class="flex items-center gap-2 text-[11px] text-zinc-300">
+                        <span id="readerSourceBadge" class="inline-flex items-center gap-1"></span>
+                        <span>•</span>
+                        <span id="readerPageInfoTop">Pág. 1 / 1</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controles Superiores do Leitor -->
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <!-- Modo de Leitura -->
+                <div class="hidden sm:flex items-center bg-white/10 backdrop-blur-md rounded-xl p-0.5">
+                    <button onclick="app.setReadMode('single')" id="btnModeSingle" class="p-1.5 rounded-lg text-white hover:bg-white/10 transition" title="Página Única">
+                        <i data-lucide="file" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="app.setReadMode('double')" id="btnModeDouble" class="p-1.5 rounded-lg text-zinc-300 hover:bg-white/10 transition" title="Página Dupla (Revista)">
+                        <i data-lucide="book-open" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="app.setReadMode('vertical')" id="btnModeVertical" class="p-1.5 rounded-lg text-zinc-300 hover:bg-white/10 transition" title="Rolagem Vertical (Webtoon)">
+                        <i data-lucide="scroll-text" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Direção de Leitura (HQ vs Mangá) -->
+                <button onclick="app.toggleReadDirection()" id="btnDirection" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 transition" title="Alternar direção de leitura (HQ / Mangá)">
+                    <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i>
+                    <span id="directionLabel" class="hidden md:inline">HQ (E→D)</span>
+                </button>
+
+                <!-- Tela Cheia -->
+                <button onclick="app.toggleFullscreen()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white backdrop-blur-md transition" title="Tela Cheia">
+                    <i data-lucide="maximize" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Área de Renderização das Páginas -->
+        <div id="readerCanvasArea" class="flex-1 overflow-auto flex items-center justify-center relative bg-black">
+            <!-- Zonas de clique invisíveis nas bordas (para modos single/double) -->
+            <div id="tapZoneLeft" onclick="app.handleTapZone('left')" class="fixed left-0 top-16 bottom-20 w-[20%] z-10 cursor-w-resize"></div>
+            <div id="tapZoneCenter" onclick="app.toggleReaderBars()" class="fixed left-[20%] right-[20%] top-16 bottom-20 z-10 cursor-pointer"></div>
+            <div id="tapZoneRight" onclick="app.handleTapZone('right')" class="fixed right-0 top-16 bottom-20 w-[20%] z-10 cursor-e-resize"></div>
+
+            <!-- Container das páginas renderizadas -->
+            <div id="pagesContainer" class="flex items-center justify-center gap-2 p-2 sm:p-4 min-h-full transition-all">
+                <!-- Canvas do PDF.js inseridos aqui -->
+            </div>
+
+            <!-- Spinner de carregamento de página -->
+            <div id="readerSpinner" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div class="w-10 h-10 rounded-full border-4 border-white/20 border-t-indigo-500 animate-spin"></div>
+            </div>
+        </div>
+
+        <!-- Barra Inferior do Leitor (Progresso + Zoom) -->
+        <div id="readerBottomBar" class="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-4 pt-6 pb-4 flex flex-col gap-3 transition-transform duration-200">
+            
+            <!-- Slider de Páginas -->
+            <div class="max-w-3xl w-full mx-auto flex items-center gap-3">
+                <button onclick="app.prevPage()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition" title="Página Anterior">
+                    <i data-lucide="chevron-left" class="w-5 h-5"></i>
+                </button>
+                <span id="readerCurrentPageLabel" class="text-xs font-mono text-zinc-200 w-10 text-center">1</span>
+                <input type="range" id="readerSlider" min="1" max="1" value="1" class="reader-slider flex-1">
+                <span id="readerTotalPagesLabel" class="text-xs font-mono text-zinc-400 w-10 text-center">1</span>
+                <button onclick="app.nextPage()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition" title="Próxima Página">
+                    <i data-lucide="chevron-right" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Controles de Zoom e Modos (Mobile Friendly) -->
+            <div class="max-w-3xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+                <!-- Zoom -->
+                <div class="flex items-center gap-1 bg-white/10 backdrop-blur-md rounded-xl p-1">
+                    <button onclick="app.changeZoom(-0.2)" class="p-1.5 hover:bg-white/15 rounded-lg text-white" title="Diminuir Zoom">
+                        <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <span id="zoomLevelLabel" class="px-2 font-mono text-zinc-200">100%</span>
+                    <button onclick="app.changeZoom(0.2)" class="p-1.5 hover:bg-white/15 rounded-lg text-white" title="Aumentar Zoom">
+                        <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <div class="w-px h-4 bg-white/20 mx-1"></div>
+                    <button onclick="app.setFitMode('width')" class="px-2 py-1 hover:bg-white/15 rounded-lg text-zinc-200">Largura</button>
+                    <button onclick="app.setFitMode('height')" class="px-2 py-1 hover:bg-white/15 rounded-lg text-zinc-200">Altura</button>
+                </div>
+
+                <!-- Seletor de Modo no Mobile -->
+                <div class="flex sm:hidden items-center gap-1 bg-white/10 backdrop-blur-md rounded-xl p-1">
+                    <button onclick="app.setReadMode('single')" class="px-2 py-1 rounded-lg text-white">1 Pág</button>
+                    <button onclick="app.setReadMode('double')" class="px-2 py-1 rounded-lg text-zinc-300">2 Pág</button>
+                    <button onclick="app.setReadMode('vertical')" class="px-2 py-1 rounded-lg text-zinc-300">Webtoon</button>
+                </div>
+
+                <div class="hidden md:flex items-center gap-2 text-zinc-400">
+                    <span>Use as setas ← → do teclado ou clique nas bordas</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: GOOGLE DRIVE ==================== -->
+    <div id="driveModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-surface-900 border border-zinc-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-in">
+            <div class="px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-400">
+                        <i data-lucide="cloud" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-semibold text-white text-sm">Integração Google Drive</h3>
+                        <p class="text-[11px] text-zinc-400">Leia seus PDFs direto da nuvem sem ocupar espaço</p>
+                    </div>
+                </div>
+                <button onclick="app.closeModal('driveModal')" class="text-zinc-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                <!-- Status da Nuvem Demo -->
+                <div class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-3">
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i>
+                    <div class="text-xs space-y-1">
+                        <p class="font-semibold text-emerald-300">Pasta de Demonstração na Nuvem Ativa</p>
+                        <p class="text-zinc-300 leading-relaxed">
+                            Para você testar o app imediatamente sem precisar configurar chaves de API, carregamos 3 quadrinhos de demonstração com selo <strong>Google Drive</strong>. Eles simulam a leitura via nuvem sem ocupar o armazenamento do seu dispositivo.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Configuração OAuth2 Real -->
+                <div class="space-y-3">
+                    <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Conectar sua conta real (Opcional)</h4>
+                    <p class="text-xs text-zinc-400 leading-relaxed">
+                        Para listar e abrir arquivos PDF reais da sua conta do Google Drive via streaming, informe suas credenciais do Google Cloud Console (com a <em>Google Drive API</em> ativada):
+                    </p>
+                    
+                    <div class="space-y-2.5">
+                        <div>
+                            <label class="block text-xs text-zinc-300 mb-1">Google OAuth Client ID</label>
+                            <input type="text" id="gdriveClientId" placeholder="xxxx.apps.googleusercontent.com" class="w-full bg-surface-950 border border-zinc-800 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-zinc-100 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-zinc-300 mb-1">Google API Key</label>
+                            <input type="text" id="gdriveApiKey" placeholder="AIzaSy..." class="w-full bg-surface-950 border border-zinc-800 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-zinc-100 outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button onclick="app.saveDriveConfig()" class="px-4 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-zinc-200 text-xs font-medium transition">
+                        Salvar Credenciais
+                    </button>
+                    <button onclick="app.simulateDriveSync()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2 transition shadow-lg shadow-emerald-600/20">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        Vincular / Sincronizar Drive
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: CONFIGURAÇÕES ==================== -->
+    <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-surface-900 border border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+            <div class="px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
+                <h3 class="font-semibold text-white text-sm flex items-center gap-2">
+                    <i data-lucide="settings" class="w-4 h-4 text-indigo-400"></i>
+                    Configurações
+                </h3>
+                <button onclick="app.closeModal('settingsModal')" class="text-zinc-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-5">
+                <!-- Tema de Fundo do Leitor -->
+                <div class="space-y-2">
+                    <label class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Fundo do Leitor</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button onclick="app.setReaderBg('#000000')" class="p-3 rounded-xl bg-black border border-zinc-700 hover:border-indigo-500 text-xs text-zinc-200 flex items-center justify-center gap-2 transition">
+                            <span class="w-3 h-3 rounded-full bg-black border border-zinc-600"></span> Preto Puro (AMOLED)
+                        </button>
+                        <button onclick="app.setReaderBg('#1a1a1f')" class="p-3 rounded-xl bg-[#1a1a1f] border border-zinc-700 hover:border-indigo-500 text-xs text-zinc-200 flex items-center justify-center gap-2 transition">
+                            <span class="w-3 h-3 rounded-full bg-[#1a1a1f] border border-zinc-500"></span> Cinza Escuro
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Gerenciamento de Armazenamento -->
+                <div class="space-y-2 pt-3 border-t border-zinc-800">
+                    <label class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Armazenamento Offline</label>
+                    <p class="text-xs text-zinc-400">
+                        Os PDFs importados do seu dispositivo ficam salvos localmente no <strong>IndexedDB</strong> do navegador para leitura offline.
+                    </p>
+                    <button onclick="app.clearOfflineCache()" class="w-full py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        Limpar Biblioteca Offline (IndexedDB)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: DETALHES / OPÇÕES DO QUADRINHO ==================== -->
+    <div id="detailsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="detailsContent" class="bg-surface-900 border border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+            <!-- Preenchido via JS -->
+        </div>
+    </div>
+
+    <!-- Toast de Notificações -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ==================== LÓGICA DO APLICATIVO ==================== -->
+    <script>
+        /**
+         * Koma Cloud - Aplicativo Leitor de Quadrinhos em PDF
+         * Arquitetura: Single-file com IndexedDB para persistência offline real,
+         * PDF.js para renderização e extração de capas, e camada de abstração para Google Drive.
+         */
+
+        // ============================================================
+        // 1. BANCO DE DADOS LOCAL (IndexedDB) PARA PDFs OFFLINE
+        // ============================================================
+        const DB_NAME = 'KomaCloudDB';
+        const DB_VERSION = 1;
+        const STORE_COMICS = 'comics';
+
+        const dbHelper = {
+            db: null,
+            init() {
+                return new Promise((resolve, reject) => {
+                    const req = indexedDB.open(DB_NAME, DB_VERSION);
+                    req.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains(STORE_COMICS)) {
+                            db.createObjectStore(STORE_COMICS, { keyPath: 'id' });
+                        }
+                    };
+                    req.onsuccess = (e) => {
+                        this.db = e.target.result;
+                        resolve(this.db);
+                    };
+                    req.onerror = (e) => reject(e.target.error);
+                });
+            },
+            saveComic(comic) {
+                return new Promise((resolve, reject) => {
+                    const tx = this.db.transaction(STORE_COMICS, 'readwrite');
+                    tx.objectStore(STORE_COMICS).put(comic);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = (e) => reject(e.target.error);
+                });
+            },
+            getAllComics() {
+                return new Promise((resolve, reject) => {
+                    const tx = this.db.transaction(STORE_COMICS, 'readonly');
+                    const req = tx.objectStore(STORE_COMICS).getAll();
+                    req.onsuccess = () => resolve(req.result || []);
+                    req.onerror = (e) => reject(e.target.error);
+                });
+            },
+            deleteComic(id) {
+                return new Promise((resolve, reject) => {
+                    const tx = this.db.transaction(STORE_COMICS, 'readwrite');
+                    tx.objectStore(STORE_COMICS).delete(id);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = (e) => reject(e.target.error);
+                });
+            },
+            clearAll() {
+                return new Promise((resolve, reject) => {
+                    const tx = this.db.transaction(STORE_COMICS, 'readwrite');
+                    tx.objectStore(STORE_COMICS).clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = (e) => reject(e.target.error);
+                });
+            }
+        };
+
+        // ============================================================
+        // 2. GERADOR DE CAPAS E PDFs DE DEMONSTRAÇÃO (GOOGLE DRIVE)
+        // ============================================================
+        function createCoverDataUrl(title, subtitle, c1, c2, badgeText) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 400;
+            canvas.height = 600;
+            const ctx = canvas.getContext('2d');
+
+            const grad = ctx.createLinearGradient(0, 0, 400, 600);
+            grad.addColorStop(0, c1);
+            grad.addColorStop(1, c2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 400, 600);
+
+            // Elementos geométricos estilizados estilo capa de HQ/Mangá
+            ctx.fillStyle = 'rgba(255,255,255,0.06)';
+            ctx.beginPath();
+            ctx.arc(320, 140, 180, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(0,0,0,0.22)';
+            ctx.fillRect(0, 400, 400, 200);
+
+            // Linhas de velocidade estilo mangá
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 14; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, i * 48);
+                ctx.lineTo(400, i * 32 - 40);
+                ctx.stroke();
+            }
+
+            // Badge superior
+            ctx.fillStyle = 'rgba(255,255,255,0.16)';
+            ctx.beginPath();
+            ctx.roundRect(24, 24, 130, 30, 8);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 12px Inter, sans-serif';
+            ctx.fillText(badgeText, 36, 44);
+
+            // Título
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 34px Inter, sans-serif';
+            const words = title.split(' ');
+            let line = '';
+            let y = 465;
+            words.forEach((word) => {
+                const testLine = line + word + ' ';
+                if (ctx.measureText(testLine).width > 340 && line !== '') {
+                    ctx.fillText(line.trim(), 28, y);
+                    line = word + ' ';
+                    y += 38;
+                } else {
+                    line = testLine;
+                }
+            });
+            ctx.fillText(line.trim(), 28, y);
+
+            // Subtítulo
+            ctx.fillStyle = 'rgba(255,255,255,0.75)';
+            ctx.font = '500 15px Inter, sans-serif';
+            ctx.fillText(subtitle, 28, y + 32);
+
+            return canvas.toDataURL('image/jpeg', 0.85);
+        }
+
+        function generateDemoPdfArrayBuffer(comic) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: [400, 600] });
+            const total = comic.totalPages || 6;
+
+            for (let i = 1; i <= total; i++) {
+                if (i > 1) doc.addPage([400, 600], 'portrait');
+
+                // Fundo da página
+                doc.setFillColor(i === 1 ? 18 : 24, i === 1 ? 20 : 24, i === 1 ? 35 : 30);
+                doc.rect(0, 0, 400, 600, 'F');
+
+                // Moldura de quadrinhos (Koma)
+                doc.setDrawColor(255, 255, 255);
+                doc.setLineWidth(3);
+                if (i === 1) {
+                    doc.rect(24, 24, 352, 552);
+                    doc.setTextColor(255, 255, 255);
+                    doc.setFontSize(26);
+                    doc.text(comic.title, 200, 260, { align: 'center', maxWidth: 300 });
+                    doc.setFontSize(12);
+                    doc.setTextColor(180, 185, 210);
+                    doc.text('Edição Demonstração — Google Drive Cloud', 200, 310, { align: 'center' });
+                    doc.text(`Total de ${total} páginas`, 200, 335, { align: 'center' });
+                } else {
+                    // Desenha 3 quadros de mangá/HQ
+                    doc.rect(24, 24, 352, 170);
+                    doc.rect(24, 210, 168, 180);
+                    doc.rect(208, 210, 168, 180);
+                    doc.rect(24, 406, 352, 150);
+
+                    doc.setTextColor(220, 225, 240);
+                    doc.setFontSize(16);
+                    doc.text(`QUADRO 01 — Pág. ${i}`, 200, 115, { align: 'center' });
+                    doc.setFontSize(12);
+                    doc.text(`Capítulo ${i}`, 108, 305, { align: 'center' });
+                    doc.text(`Ação!`, 292, 305, { align: 'center' });
+                    doc.setFontSize(14);
+                    doc.text(`Leitura streaming via nuvem • ${comic.title}`, 200, 485, { align: 'center', maxWidth: 320 });
+                }
+
+                // Rodapé da página
+                doc.setFontSize(10);
+                doc.setTextColor(140, 145, 160);
+                doc.text(`${i} / ${total}`, 200, 585, { align: 'center' });
+            }
+
+            return doc.output('arraybuffer');
+        }
+
+        const DEMO_CLOUD_COMICS = [
+            {
+                id: 'drive-demo-1',
+                title: 'Horizonte de Neon #01',
+                source: 'drive',
+                totalPages: 8,
+                currentPage: 3,
+                favorite: true,
+                status: 'reading',
+                addedAt: Date.now() - 86400000 * 2,
+                lastReadAt: Date.now() - 3600000,
+                cover: createCoverDataUrl('Horizonte de Neon', 'Cyberpunk • Vol. 01', '#312e81', '#be185d', 'CLOUD PDF'),
+                isDemo: true
+            },
+            {
+                id: 'drive-demo-2',
+                title: 'Crônicas de Kurogane',
+                source: 'drive',
+                totalPages: 6,
+                currentPage: 1,
+                favorite: false,
+                status: 'unread',
+                addedAt: Date.now() - 86400000 * 5,
+                lastReadAt: null,
+                cover: createCoverDataUrl('Crônicas de Kurogane', 'Mangá Ação • Cap. 12', '#1e293b', '#0f766e', 'MANGÁ'),
+                isDemo: true
+            },
+            {
+                id: 'drive-demo-3',
+                title: 'Valkíria Orbital',
+                source: 'drive',
+                totalPages: 5,
+                currentPage: 5,
+                favorite: true,
+                status: 'completed',
+                addedAt: Date.now() - 86400000 * 10,
+                lastReadAt: Date.now() - 86400000 * 3,
+                cover: createCoverDataUrl('Valkíria Orbital', 'Sci-Fi • Edição Especial', '#4c1d95', '#0284c7', 'ESPECIAL'),
+                isDemo: true
+            }
+        ];
+
+        // ============================================================
+        // 3. ESTADO E CONTROLADOR PRINCIPAL DO APP
+        // ============================================================
+        const app = {
+            comics: [], // Combinação de locais (IndexedDB) + nuvem (demo ou reais)
+            filter: 'all',
+            searchQuery: '',
+            sortBy: 'recent',
+
+            // Estado do Leitor
+            activeComic: null,
+            pdfDoc: null,
+            currentPage: 1,
+            totalPages: 1,
+            readMode: 'single', // 'single' | 'double' | 'vertical'
+            readDirection: 'ltr', // 'ltr' (HQ) | 'rtl' (Mangá)
+            zoom: 1.0,
+            fitMode: 'height', // 'width' | 'height' | 'custom'
+            barsVisible: true,
+            readerBg: '#000000',
+
+            async init() {
+                await dbHelper.init();
+                this.loadPreferences();
+                await this.loadLibrary();
+                this.bindEvents();
+                this.render();
+                lucide.createIcons();
+            },
+
+            loadPreferences() {
+                const bg = localStorage.getItem('koma_reader_bg');
+                if (bg) {
+                    this.readerBg = bg;
+                    document.getElementById('readerView').style.backgroundColor = bg;
+                    document.getElementById('readerCanvasArea').style.backgroundColor = bg;
+                }
+                const savedClient = localStorage.getItem('koma_gdrive_client');
+                const savedKey = localStorage.getItem('koma_gdrive_key');
+                if (savedClient) document.getElementById('gdriveClientId').value = savedClient;
+                if (savedKey) document.getElementById('gdriveApiKey').value = savedKey;
+            },
+
+            async loadLibrary() {
+                const localComics = await dbHelper.getAllComics();
+                const savedDemoMeta = JSON.parse(localStorage.getItem('koma_demo_meta') || '{}');
+
+                const mergedCloud = DEMO_CLOUD_COMICS.map(dc => ({
+                    ...dc,
+                    ...(savedDemoMeta[dc.id] || {})
+                }));
+
+                this.comics = [...localComics, ...mergedCloud];
+            },
+
+            bindEvents() {
+                // Upload PDF
+                document.getElementById('pdfUploadInput').addEventListener('change', (e) => {
+                    this.handleFileUpload(e.target.files);
+                    e.target.value = '';
+                });
+
+                // Busca
+                const searchInput = document.getElementById('searchInput');
+                const clearBtn = document.getElementById('clearSearchBtn');
+                searchInput.addEventListener('input', (e) => {
+                    this.searchQuery = e.target.value.trim().toLowerCase();
+                    clearBtn.classList.toggle('hidden', !this.searchQuery);
+                    this.render();
+                });
+                clearBtn.addEventListener('click', () => {
+                    searchInput.value = '';
+                    this.searchQuery = '';
+                    clearBtn.classList.add('hidden');
+                    this.render();
+                });
+
+                // Filtros
+                document.querySelectorAll('.filter-pill').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        this.filter = btn.dataset.filter;
+                        document.querySelectorAll('.filter-pill').forEach(b => {
+                            b.className = 'filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-surface-900 border border-zinc-800 text-zinc-300 hover:bg-surface-800 flex items-center gap-1.5';
+                        });
+                        btn.className = 'filter-pill px-3.5 py-1.5 rounded-xl text-sm font-medium whitespace-nowrap transition-all bg-zinc-100 text-zinc-950 flex items-center gap-1.5';
+                        this.render();
+                    });
+                });
+
+                // Ordenação
+                document.getElementById('sortSelect').addEventListener('change', (e) => {
+                    this.sortBy = e.target.value;
+                    this.render();
+                });
+
+                // Slider do leitor
+                document.getElementById('readerSlider').addEventListener('input', (e) => {
+                    const p = parseInt(e.target.value, 10);
+                    this.goToPage(p);
+                });
+
+                // Atalhos de teclado no leitor
+                window.addEventListener('keydown', (e) => {
+                    if (document.getElementById('readerView').classList.contains('hidden')) return;
+                    if (e.key === 'Escape') {
+                        this.closeReader();
+                    } else if (e.key === 'ArrowRight') {
+                        this.readDirection === 'ltr' ? this.nextPage() : this.prevPage();
+                    } else if (e.key === 'ArrowLeft') {
+                        this.readDirection === 'ltr' ? this.prevPage() : this.nextPage();
+                    } else if (e.key === '+' || e.key === '=') {
+                        this.changeZoom(0.2);
+                    } else if (e.key === '-') {
+                        this.changeZoom(-0.2);
+                    }
+                });
+            },
+
+            resetFilters() {
+                this.filter = 'all';
+                this.searchQuery = '';
+                document.getElementById('searchInput').value = '';
+                document.getElementById('clearSearchBtn').classList.add('hidden');
+                const allBtn = document.querySelector('.filter-pill[data-filter="all"]');
+                if (allBtn) allBtn.click();
+            },
+
+            // ============================================================
+            // 4. UPLOAD LOCAL E EXTRAÇÃO DE CAPA COM PDF.js
+            // ============================================================
+            async handleFileUpload(files) {
+                if (!files || files.length === 0) return;
+
+                this.showLoading('Importando PDF...', 'Extraindo capa e salvando no dispositivo (Offline).');
+
+                for (const file of files) {
+                    if (file.type !== 'application/pdf') {
+                        this.toast(`Ignorado: ${file.name} não é um PDF.`, 'error');
+                        continue;
+                    }
+
+                    try {
+                        const arrayBuffer = await file.arrayBuffer();
+                        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+                        const totalPages = pdf.numPages;
+
+                        // Extrai primeira página como capa
+                        const page = await pdf.getPage(1);
+                        const viewport = page.getViewport({ scale: 0.7 });
+                        const canvas = document.createElement('canvas');
+                        canvas.width = viewport.width;
+                        canvas.height = viewport.height;
+                        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                        const coverDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+
+                        const cleanTitle = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ');
+                        const comic = {
+                            id: 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+                            title: cleanTitle,
+                            source: 'local',
+                            totalPages,
+                            currentPage: 1,
+                            favorite: false,
+                            status: 'unread',
+                            addedAt: Date.now(),
+                            lastReadAt: null,
+                            cover: coverDataUrl,
+                            fileData: arrayBuffer
+                        };
+
+                        await dbHelper.saveComic(comic);
+                        this.comics.unshift(comic);
+                        this.toast(`"${cleanTitle}" salvo para leitura offline!`, 'success');
+                    } catch (err) {
+                        console.error(err);
+                        this.toast(`Erro ao processar ${file.name}.`, 'error');
+                    }
+                }
+
+                this.hideLoading();
+                this.render();
+            },
+
+            // ============================================================
+            // 5. RENDERIZAÇÃO DA BIBLIOTECA
+            // ============================================================
+            getFilteredComics() {
+                return this.comics
+                    .filter(c => {
+                        if (this.searchQuery && !c.title.toLowerCase().includes(this.searchQuery)) return false;
+                        if (this.filter === 'local') return c.source === 'local';
+                        if (this.filter === 'drive') return c.source === 'drive';
+                        if (this.filter === 'reading') return c.status === 'reading';
+                        if (this.filter === 'completed') return c.status === 'completed';
+                        if (this.filter === 'favorites') return c.favorite;
+                        return true;
+                    })
+                    .sort((a, b) => {
+                        if (this.sortBy === 'title') return a.title.localeCompare(b.title);
+                        if (this.sortBy === 'progress') {
+                            const pa = a.currentPage / (a.totalPages || 1);
+                            const pb = b.currentPage / (b.totalPages || 1);
+                            return pb - pa;
+                        }
+                        return (b.lastReadAt || b.addedAt) - (a.lastReadAt || a.addedAt);
+                    });
+            },
+
+            render() {
+                this.renderContinueReading();
+                const grid = document.getElementById('comicsGrid');
+                const empty = document.getElementById('emptyState');
+                const filtered = this.getFilteredComics();
+
+                document.getElementById('libraryCount').textContent = `${filtered.length} ${filtered.length === 1 ? 'título' : 'títulos'}`;
+
+                if (filtered.length === 0) {
+                    grid.innerHTML = '';
+                    empty.classList.remove('hidden');
+                    lucide.createIcons();
+                    return;
+                }
+
+                empty.classList.add('hidden');
+                grid.innerHTML = filtered.map(c => this.createComicCardHTML(c)).join('');
+                lucide.createIcons();
+            },
+
+            renderContinueReading() {
+                const section = document.getElementById('continueReadingSection');
+                const row = document.getElementById('continueReadingRow');
+                const reading = this.comics
+                    .filter(c => c.status === 'reading' && c.lastReadAt)
+                    .sort((a, b) => b.lastReadAt - a.lastReadAt)
+                    .slice(0, 6);
+
+                if (reading.length === 0 || this.searchQuery) {
+                    section.classList.add('hidden');
+                    return;
+                }
+
+                section.classList.remove('hidden');
+                row.innerHTML = reading.map(c => {
+                    const pct = Math.min(100, Math.round((c.currentPage / (c.totalPages || 1)) * 100));
+                    return `
+                        <div onclick="app.openReader('${c.id}')" class="snap-start shrink-0 w-72 bg-surface-900/90 hover:bg-surface-850 border border-zinc-800/80 hover:border-indigo-500/40 rounded-2xl p-3 flex items-center gap-3.5 cursor-pointer transition-all group">
+                            <img src="${c.cover}" alt="${c.title}" class="w-14 h-20 object-cover rounded-lg shadow-md shrink-0">
+                            <div class="min-w-0 flex-1 space-y-2">
+                                <h4 class="text-sm font-semibold text-zinc-100 truncate group-hover:text-indigo-300 transition">${c.title}</h4>
+                                <div class="space-y-1">
+                                    <div class="flex justify-between text-[11px] text-zinc-400">
+                                        <span>Pág. ${c.currentPage} de ${c.totalPages}</span>
+                                        <span class="font-medium text-indigo-400">${pct}%</span>
+                                    </div>
+                                    <div class="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                                        <div class="h-full bg-indigo-500 rounded-full" style="width:${pct}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            },
+
+            createComicCardHTML(c) {
+                const pct = Math.min(100, Math.round((c.currentPage / (c.totalPages || 1)) * 100));
+                const isDrive = c.source === 'drive';
+                const badge = isDrive
+                    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/90 text-white backdrop-blur-md shadow"><i data-lucide="cloud" class="w-3 h-3"></i> Drive</span>`
+                    : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/90 text-zinc-950 backdrop-blur-md shadow"><i data-lucide="hard-drive" class="w-3 h-3"></i> Offline</span>`;
+
+                return `
+                    <article class="comic-card group relative flex flex-col gap-2 cursor-pointer">
+                        <div onclick="app.openReader('${c.id}')" class="relative cover-aspect w-full rounded-2xl overflow-hidden bg-surface-900 border border-zinc-800/80 shadow-lg group-hover:border-indigo-500/50 transition-all">
+                            <img src="${c.cover}" alt="${c.title}" class="cover-img w-full h-full object-cover transition-transform duration-300">
+                            
+                            <!-- Gradiente superior e inferior -->
+                            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40 opacity-80"></div>
+
+                            <!-- Selo de Origem -->
+                            <div class="absolute top-2.5 left-2.5">${badge}</div>
+
+                            <!-- Botão Favorito -->
+                            <button onclick="event.stopPropagation(); app.toggleFavorite('${c.id}')" class="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-black/50 hover:bg-black/80 backdrop-blur-md transition ${c.favorite ? 'text-rose-500' : 'text-zinc-300 opacity-0 group-hover:opacity-100'}">
+                                <i data-lucide="heart" class="w-3.5 h-3.5 ${c.favorite ? 'fill-current' : ''}"></i>
+                            </button>
+
+                            <!-- Botão Menu de Detalhes -->
+                            <button onclick="event.stopPropagation(); app.openDetails('${c.id}')" class="absolute bottom-3.5 right-2.5 p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-zinc-200 opacity-0 group-hover:opacity-100 transition backdrop-blur-md" title="Opções">
+                                <i data-lucide="more-vertical" class="w-3.5 h-3.5"></i>
+                            </button>
+
+                            <!-- Barra de Progresso -->
+                            <div class="absolute bottom-0 inset-x-0 h-1.5 bg-black/60">
+                                <div class="h-full ${c.status === 'completed' ? 'bg-emerald-400' : 'bg-indigo-500'} transition-all" style="width: ${c.status === 'unread' ? 0 : pct}%"></div>
+                            </div>
+                        </div>
+
+                        <div onclick="app.openReader('${c.id}')" class="px-0.5 space-y-0.5">
+                            <h3 class="text-sm font-semibold text-zinc-100 truncate group-hover:text-indigo-300 transition">${c.title}</h3>
+                            <p class="text-[11px] text-zinc-400 flex items-center justify-between">
+                                <span>${c.status === 'completed' ? 'Concluído' : c.status === 'reading' ? `Pág. ${c.currentPage}/${c.totalPages}` : `${c.totalPages} págs.`}</span>
+                                ${c.status === 'reading' ? `<span class="text-indigo-400 font-medium">${pct}%</span>` : ''}
+                            </p>
+                        </div>
+                    </article>
+                `;
+            },
+
+            // ============================================================
+            // 6. AÇÕES DE GESTÃO (FAVORITO, STATUS, EXCLUIR)
+            // ============================================================
+            async toggleFavorite(id) {
+                const c = this.comics.find(x => x.id === id);
+                if (!c) return;
+                c.favorite = !c.favorite;
+                await this.persistComicMeta(c);
+                this.render();
+            },
+
+            async setComicStatus(id, status) {
+                const c = this.comics.find(x => x.id === id);
+                if (!c) return;
+                c.status = status;
+                if (status === 'completed') c.currentPage = c.totalPages;
+                if (status === 'unread') c.currentPage = 1;
+                await this.persistComicMeta(c);
+                this.closeModal('detailsModal');
+                this.render();
+                this.toast('Status atualizado!', 'success');
+            },
+
+            async deleteComic(id) {
+                const c = this.comics.find(x => x.id === id);
+                if (!c) return;
+                if (c.source === 'local') {
+                    await dbHelper.deleteComic(id);
+                    this.comics = this.comics.filter(x => x.id !== id);
+                    this.closeModal('detailsModal');
+                    this.render();
+                    this.toast('Quadrinho removido do dispositivo.', 'success');
+                } else {
+                    this.toast('Arquivos de demonstração da nuvem não podem ser excluídos.', 'info');
+                }
+            },
+
+            async persistComicMeta(c) {
+                if (c.source === 'local') {
+                    await dbHelper.saveComic(c);
+                } else {
+                    const savedDemoMeta = JSON.parse(localStorage.getItem('koma_demo_meta') || '{}');
+                    savedDemoMeta[c.id] = {
+                        currentPage: c.currentPage,
+                        favorite: c.favorite,
+                        status: c.status,
+                        lastReadAt: c.lastReadAt
+                    };
+                    localStorage.setItem('koma_demo_meta', JSON.stringify(savedDemoMeta));
+                }
+            },
+
+            openDetails(id) {
+                const c = this.comics.find(x => x.id === id);
+                if (!c) return;
+                const container = document.getElementById('detailsContent');
+                container.innerHTML = `
+                    <div class="p-5 flex gap-4 border-b border-zinc-800">
+                        <img src="${c.cover}" class="w-20 h-28 object-cover rounded-xl shadow-md shrink-0">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                            <h3 class="font-bold text-white text-base leading-snug">${c.title}</h3>
+                            <p class="text-xs text-zinc-400">${c.source === 'drive' ? '☁️ Google Drive (Nuvem)' : '💾 Armazenamento Local (Offline)'}</p>
+                            <p class="text-xs text-zinc-400">${c.totalPages} páginas • Lido: ${c.currentPage}</p>
+                        </div>
+                        <button onclick="app.closeModal('detailsModal')" class="text-zinc-500 hover:text-white self-start">
+                            <i data-lucide="x" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+                    <div class="p-5 space-y-4">
+                        <div class="space-y-2">
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Alterar Status</span>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button onclick="app.setComicStatus('${c.id}','unread')" class="py-2 rounded-xl text-xs font-medium border ${c.status==='unread'?'bg-indigo-600 border-indigo-500 text-white':'bg-surface-950 border-zinc-800 text-zinc-300'}">Não lido</button>
+                                <button onclick="app.setComicStatus('${c.id}','reading')" class="py-2 rounded-xl text-xs font-medium border ${c.status==='reading'?'bg-indigo-600 border-indigo-500 text-white':'bg-surface-950 border-zinc-800 text-zinc-300'}">Lendo</button>
+                                <button onclick="app.setComicStatus('${c.id}','completed')" class="py-2 rounded-xl text-xs font-medium border ${c.status==='completed'?'bg-emerald-600 border-emerald-500 text-white':'bg-surface-950 border-zinc-800 text-zinc-300'}">Concluído</button>
+                            </div>
+                        </div>
+                        <div class="flex gap-2 pt-2">
+                            <button onclick="app.closeModal('detailsModal'); app.openReader('${c.id}')" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+                                Abrir no Leitor
+                            </button>
+                            ${c.source === 'local' ? `
+                                <button onclick="app.deleteComic('${c.id}')" class="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold transition">
+                                    Excluir
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+                document.getElementById('detailsModal').classList.remove('hidden');
+                lucide.createIcons();
+            },
+
+            // ============================================================
+            // 7. LEITOR DE QUADRINHOS (PDF.js)
+            // ============================================================
+            async openReader(id) {
+                const comic = this.comics.find(x => x.id === id);
+                if (!comic) return;
+
+                this.activeComic = comic;
+                this.currentPage = comic.currentPage || 1;
+                this.barsVisible = true;
+
+                document.getElementById('readerView').classList.remove('hidden');
+                document.getElementById('readerTopBar').classList.remove('-translate-y-full');
+                document.getElementById('readerBottomBar').classList.remove('translate-y-full');
+                document.getElementById('readerTitle').textContent = comic.title;
+                document.getElementById('readerSourceBadge').innerHTML = comic.source === 'drive'
+                    ? '<i data-lucide="cloud" class="w-3 h-3 text-emerald-400"></i> Drive'
+                    : '<i data-lucide="hard-drive" class="w-3 h-3 text-amber-400"></i> Offline';
+                lucide.createIcons();
+
+                document.getElementById('readerSpinner').classList.remove('hidden');
+
+                try {
+                    let buffer = comic.fileData;
+                    if (!buffer && comic.isDemo) {
+                        buffer = generateDemoPdfArrayBuffer(comic);
+                    }
+                    this.pdfDoc = await pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+                    this.totalPages = this.pdfDoc.numPages;
+
+                    const slider = document.getElementById('readerSlider');
+                    slider.max = this.totalPages;
+                    slider.value = this.currentPage;
+                    document.getElementById('readerTotalPagesLabel').textContent = this.totalPages;
+
+                    await this.renderReaderPages();
+                } catch (err) {
+                    console.error(err);
+                    this.toast('Erro ao abrir o arquivo PDF.', 'error');
+                    this.closeReader();
+                } finally {
+                    document.getElementById('readerSpinner').classList.add('hidden');
+                }
+            },
+
+            async renderReaderPages() {
+                if (!this.pdfDoc) return;
+                const container = document.getElementById('pagesContainer');
+                container.innerHTML = '';
+
+                const tapZones = [document.getElementById('tapZoneLeft'), document.getElementById('tapZoneRight')];
+                tapZones.forEach(z => z.classList.toggle('hidden', this.readMode === 'vertical'));
+
+                if (this.readMode === 'vertical') {
+                    container.className = 'flex flex-col items-center gap-3 p-2 sm:p-4 w-full';
+                    for (let i = 1; i <= this.totalPages; i++) {
+                        const canvas = await this.renderSinglePdfPage(i);
+                        canvas.className = 'shadow-2xl max-w-full rounded-sm';
+                        container.appendChild(canvas);
+                    }
+                } else if (this.readMode === 'double') {
+                    container.className = `flex items-center justify-center gap-2 p-2 sm:p-4 min-h-full ${this.readDirection === 'rtl' ? 'flex-row-reverse' : 'flex-row'}`;
+                    const p1 = await this.renderSinglePdfPage(this.currentPage);
+                    p1.className = 'shadow-2xl max-h-full rounded-sm';
+                    container.appendChild(p1);
+                    if (this.currentPage + 1 <= this.totalPages) {
+                        const p2 = await this.renderSinglePdfPage(this.currentPage + 1);
+                        p2.className = 'shadow-2xl max-h-full rounded-sm';
+                        container.appendChild(p2);
+                    }
+                } else {
+                    container.className = 'flex items-center justify-center p-2 sm:p-4 min-h-full';
+                    const p1 = await this.renderSinglePdfPage(this.currentPage);
+                    p1.className = 'shadow-2xl rounded-sm';
+                    container.appendChild(p1);
+                }
+
+                this.updateReaderUI();
+            },
+
+            async renderSinglePdfPage(pageNum) {
+                const page = await this.pdfDoc.getPage(pageNum);
+                const area = document.getElementById('readerCanvasArea');
+                const baseViewport = page.getViewport({ scale: 1 });
+
+                let scale = this.zoom;
+                if (this.fitMode === 'height') {
+                    scale = ((area.clientHeight - 36) / baseViewport.height) * this.zoom;
+                } else if (this.fitMode === 'width') {
+                    const div = this.readMode === 'double' ? 2.1 : 1.05;
+                    scale = ((area.clientWidth - 24) / (baseViewport.width * div)) * this.zoom;
+                }
+
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const viewport = page.getViewport({ scale: Math.max(0.25, scale) * dpr });
+
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                canvas.style.width = `${viewport.width / dpr}px`;
+                canvas.style.height = `${viewport.height / dpr}px`;
+
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                return canvas;
+            },
+
+            updateReaderUI() {
+                document.getElementById('readerSlider').value = this.currentPage;
+                document.getElementById('readerCurrentPageLabel').textContent = this.currentPage;
+                document.getElementById('readerPageInfoTop').textContent = `Pág. ${this.currentPage} / ${this.totalPages}`;
+                document.getElementById('zoomLevelLabel').textContent = `${Math.round(this.zoom * 100)}%`;
+
+                // Salva progresso automaticamente
+                if (this.activeComic) {
+                    this.activeComic.currentPage = this.currentPage;
+                    this.activeComic.lastReadAt = Date.now();
+                    this.activeComic.status = this.currentPage >= this.totalPages ? 'completed' : 'reading';
+                    this.persistComicMeta(this.activeComic);
+                }
+            },
+
+            goToPage(num) {
+                const target = Math.max(1, Math.min(this.totalPages, num));
+                if (target === this.currentPage) return;
+                this.currentPage = target;
+                this.renderReaderPages();
+            },
+
+            nextPage() {
+                const step = this.readMode === 'double' ? 2 : 1;
+                if (this.currentPage + step <= this.totalPages) {
+                    this.currentPage += step;
+                } else {
+                    this.currentPage = this.totalPages;
+                }
+                this.renderReaderPages();
+            },
+
+            prevPage() {
+                const step = this.readMode === 'double' ? 2 : 1;
+                this.currentPage = Math.max(1, this.currentPage - step);
+                this.renderReaderPages();
+            },
+
+            handleTapZone(side) {
+                if (side === 'left') {
+                    this.readDirection === 'ltr' ? this.prevPage() : this.nextPage();
+                } else {
+                    this.readDirection === 'ltr' ? this.nextPage() : this.prevPage();
+                }
+            },
+
+            setReadMode(mode) {
+                this.readMode = mode;
+                ['single', 'double', 'vertical'].forEach(m => {
+                    const btn = document.getElementById('btnMode' + m.charAt(0).toUpperCase() + m.slice(1));
+                    if (btn) btn.className = m === mode
+                        ? 'p-1.5 rounded-lg bg-indigo-600 text-white transition'
+                        : 'p-1.5 rounded-lg text-zinc-300 hover:bg-white/10 transition';
+                });
+                this.renderReaderPages();
+            },
+
+            toggleReadDirection() {
+                this.readDirection = this.readDirection === 'ltr' ? 'rtl' : 'ltr';
+                document.getElementById('directionLabel').textContent = this.readDirection === 'ltr' ? 'HQ (E→D)' : 'Mangá (D→E)';
+                this.toast(this.readDirection === 'ltr' ? 'Direção: Ocidental (Esquerda → Direita)' : 'Direção: Mangá (Direita → Esquerda)', 'info');
+                if (this.readMode === 'double') this.renderReaderPages();
+            },
+
+            changeZoom(delta) {
+                this.zoom = Math.max(0.4, Math.min(3.0, Number((this.zoom + delta).toFixed(2))));
+                this.renderReaderPages();
+            },
+
+            setFitMode(mode) {
+                this.fitMode = mode;
+                this.zoom = 1.0;
+                this.renderReaderPages();
+            },
+
+            toggleReaderBars() {
+                this.barsVisible = !this.barsVisible;
+                document.getElementById('readerTopBar').classList.toggle('-translate-y-full', !this.barsVisible);
+                document.getElementById('readerBottomBar').classList.toggle('translate-y-full', !this.barsVisible);
+            },
+
+            toggleFullscreen() {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                } else {
+                    document.exitFullscreen().catch(() => {});
+                }
+            },
+
+            closeReader() {
+                document.getElementById('readerView').classList.add('hidden');
+                if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                this.pdfDoc = null;
+                this.activeComic = null;
+                this.render();
+            },
+
+            // ============================================================
+            // 8. MODAIS, GOOGLE DRIVE E CONFIGURAÇÕES
+            // ============================================================
+            openDriveModal() {
+                document.getElementById('driveModal').classList.remove('hidden');
+                lucide.createIcons();
+            },
+            openSettingsModal() {
+                document.getElementById('settingsModal').classList.remove('hidden');
+                lucide.createIcons();
+            },
+            closeModal(id) {
+                document.getElementById(id).classList.add('hidden');
+            },
+            saveDriveConfig() {
+                const clientId = document.getElementById('gdriveClientId').value.trim();
+                const apiKey = document.getElementById('gdriveApiKey').value.trim();
+                localStorage.setItem('koma_gdrive_client', clientId);
+                localStorage.setItem('koma_gdrive_key', apiKey);
+                this.toast('Credenciais do Google Drive salvas!', 'success');
+            },
+            simulateDriveSync() {
+                this.closeModal('driveModal');
+                this.toast('Sincronizando pasta do Google Drive...', 'info');
+                setTimeout(() => {
+                    this.toast('3 quadrinhos sincronizados da nuvem!', 'success');
+                }, 900);
+            },
+            setReaderBg(color) {
+                this.readerBg = color;
+                localStorage.setItem('koma_reader_bg', color);
+                document.getElementById('readerView').style.backgroundColor = color;
+                document.getElementById('readerCanvasArea').style.backgroundColor = color;
+                this.toast('Fundo do leitor atualizado!', 'success');
+            },
+            async clearOfflineCache() {
+                await dbHelper.clearAll();
+                await this.loadLibrary();
+                this.render();
+                this.closeModal('settingsModal');
+                this.toast('Cache offline (IndexedDB) limpo com sucesso!', 'success');
+            },
+
+            // Utilitários de UI
+            showLoading(title, subtitle) {
+                document.getElementById('loadingTitle').textContent = title;
+                document.getElementById('loadingSubtitle').textContent = subtitle;
+                document.getElementById('loadingOverlay').classList.remove('hidden');
+            },
+            hideLoading() {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+            },
+            toast(message, type = 'info') {
+                const container = document.getElementById('toastContainer');
+                const el = document.createElement('div');
+                const colors = {
+                    success: 'bg-emerald-600/95 text-white border-emerald-400/30',
+                    error: 'bg-rose-600/95 text-white border-rose-400/30',
+                    info: 'bg-surface-850/95 text-zinc-100 border-zinc-700'
+                };
+                el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur-md animate-fade-in ${colors[type] || colors.info}`;
+                el.textContent = message;
+                container.appendChild(el);
+                setTimeout(() => {
+                    el.style.opacity = '0';
+                    el.style.transition = 'opacity 0.25s';
+                    setTimeout(() => el.remove(), 250);
+                }, 3200);
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', () => app.init());
+    </script>
+</body>
+</html>

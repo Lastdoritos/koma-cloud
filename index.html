@@ -388,6 +388,10 @@
       try {
         const map = getDriveCovers();
         map[bookId] = dataUrl;
+        const keys = Object.keys(map);
+        if (keys.length > 120) {
+          delete map[keys[0]];
+        }
         writeJSON(STORAGE_KEYS.DRIVE_COVERS, map);
       } catch (e) {
         console.warn('Limite de localStorage atingido ao salvar capa:', e);
@@ -732,41 +736,61 @@
         const seenIds = new Set();
         const allFiles = [];
 
-        // Duas varreduras explícitas para garantir 100% dos PDFs/CBZs:
-        // 1) Meu Drive / Drives compartilhados (allDrives)
-        // 2) Compartilhados comigo (sharedWithMe = true)
-        const queries = [
-          {
-            label: 'Meu Drive',
-            q: "(mimeType = 'application/pdf' or name contains '.pdf' or name contains '.cbz') and trashed = false"
-          },
-          {
-            label: 'Compartilhados',
-            q: "sharedWithMe = true and (mimeType = 'application/pdf' or name contains '.pdf' or name contains '.cbz') and trashed = false"
-          }
+        // Varredura ampla por corpora/espacos + filtro local para pegar todos os 260+ PDFs/CBZs
+        // (inclui atalhos, pastas aninhadas, arquivos sem extensao no nome e drives compartilhados)
+        const scanTargets = [
+          { label: 'Meu Drive (user)', corpora: 'user', q: 'trashed = false' },
+          { label: 'Compartilhados comigo', corpora: 'user', q: 'sharedWithMe = true and trashed = false' },
+          { label: 'Todos os Drives', corpora: 'allDrives', q: 'trashed = false' }
         ];
 
-        for (const item of queries) {
+        const isComicFile = (f) => {
+          const mime = (f.mimeType || '').toLowerCase();
+          const name = (f.name || '').toLowerCase();
+          return (
+            mime === 'application/pdf' ||
+            mime === 'application/x-cbz' ||
+            mime === 'application/vnd.comicbook+zip' ||
+            name.endsWith('.pdf') ||
+            name.endsWith('.cbz')
+          );
+        };
+
+        const fetchPageWithFallback = async (params) => {
+          let res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          // Fallback caso alguma conta/escopo rejeite orderBy com allDrives
+          if (!res.ok && params.has('orderBy')) {
+            const retryParams = new URLSearchParams(params);
+            retryParams.delete('orderBy');
+            res = await fetch(`https://www.googleapis.com/drive/v3/files?${retryParams.toString()}`, {
+              headers: { Authorization: `Bearer ${accessToken}` }
+            });
+          }
+          return res;
+        };
+
+        for (const target of scanTargets) {
           let pageToken = null;
           let pageNum = 0;
 
           do {
             pageNum++;
-            setDriveFeedback(`Varrendo ${item.label} (página ${pageNum}, ${allFiles.length} arquivos encontrados)...`, 'info');
+            setDriveFeedback(`Varrendo ${target.label} (página ${pageNum}, ${allFiles.length} quadrinhos)...`, 'info');
             const params = new URLSearchParams({
-              q: item.q,
+              q: target.q,
               fields,
-              pageSize: '100',
+              pageSize: '1000',
+              spaces: 'drive',
               supportsAllDrives: 'true',
               includeItemsFromAllDrives: 'true',
-              corpora: 'allDrives',
+              corpora: target.corpora,
               orderBy: 'name'
             });
             if (pageToken) params.set('pageToken', pageToken);
 
-            const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
-              headers: { Authorization: `Bearer ${accessToken}` }
-            });
+            const res = await fetchPageWithFallback(params);
 
             if (res.status === 401) {
               clearDriveToken();
@@ -774,12 +798,19 @@
             }
             if (!res.ok) {
               const errData = await res.json().catch(() => ({}));
-              throw new Error(errData?.error?.message || `HTTP ${res.status}`);
+              const msg = errData?.error?.message || `HTTP ${res.status}`;
+              // Se allDrives falhar em conta pessoal sem Shared Drives, não aborta os demais
+              if (target.corpora === 'allDrives' && allFiles.length > 0) {
+                console.warn('Aviso allDrives:', msg);
+                break;
+              }
+              throw new Error(msg);
             }
 
             const data = await res.json();
-            const batch = (data.files || []).filter(f => /\.(pdf|cbz)$/i.test(f.name) || f.mimeType === 'application/pdf');
-            for (const f of batch) {
+            const rawFiles = data.files || [];
+            for (const f of rawFiles) {
+              if (!isComicFile(f)) continue;
               if (!seenIds.has(f.id)) {
                 seenIds.add(f.id);
                 allFiles.push(f);
@@ -789,6 +820,8 @@
           } while (pageToken);
         }
 
+        allFiles.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR', { numeric: true }));
+
         const savedCovers = getDriveCovers();
         driveBooks = allFiles.map(f => {
           const bookId = 'drive_' + f.id;
@@ -796,7 +829,7 @@
             id: bookId,
             driveFileId: f.id,
             title: f.name.replace(/\.(pdf|cbz)$/i, ''),
-            format: /\.cbz$/i.test(f.name) ? 'cbz' : 'pdf',
+            format: (f.mimeType === 'application/x-cbz' || /\.cbz$/i.test(f.name)) ? 'cbz' : 'pdf',
             source: 'drive',
             shared: !!f.shared,
             size: Number(f.size || 0),

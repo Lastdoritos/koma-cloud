@@ -121,7 +121,7 @@
         </div>
         <div>
           <h1 class="font-bold text-lg leading-tight tracking-tight">Koma <span class="text-emerald-400">Cloud</span></h1>
-          <p class="text-[11px] text-slate-400 hidden sm:block">Leitor de Quadrinhos (PDF &bull; CBZ &bull; Drive)</p>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Leitor de Quadrinhos (PDF &bull; CBZ &bull; CBR &bull; Drive)</p>
         </div>
       </div>
 
@@ -140,7 +140,7 @@
 
         <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs sm:text-sm font-medium px-3 sm:px-4 py-2 rounded-xl border border-slate-700 transition flex items-center gap-2">
           <span>+ Importar</span>
-          <input id="file-upload" type="file" accept=".pdf,.cbz,.cbr,application/pdf,application/x-cbz,application/x-cbr" multiple class="hidden" />
+          <input id="file-upload" type="file" accept=".pdf,.cbz,.cbr,application/pdf,application/x-cbz,application/x-cbr,application/vnd.comicbook-rar,application/x-rar-compressed" multiple class="hidden" />
         </label>
 
         <!-- Botão Sincronizar Rápido (sem precisar relogar se o token estiver válido) -->
@@ -169,6 +169,9 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
         <button data-filter="all" class="filter-btn active px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Todos</button>
+        <button data-filter="pdf" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">PDF</button>
+        <button data-filter="cbz" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">CBZ</button>
+        <button data-filter="cbr" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">CBR</button>
         <button data-filter="favorites" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">★ Favoritos</button>
         <button data-filter="local" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Offline</button>
         <button data-filter="drive" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Google Drive</button>
@@ -751,8 +754,12 @@
             mime === 'application/pdf' ||
             mime === 'application/x-cbz' ||
             mime === 'application/vnd.comicbook+zip' ||
+            mime === 'application/x-cbr' ||
+            mime === 'application/vnd.comicbook-rar' ||
+            mime === 'application/x-rar-compressed' ||
             name.endsWith('.pdf') ||
-            name.endsWith('.cbz')
+            name.endsWith('.cbz') ||
+            name.endsWith('.cbr')
           );
         };
 
@@ -771,6 +778,32 @@
           return res;
         };
 
+        const folderFields = 'nextPageToken, files(id, name, mimeType, parents, shortcutDetails, shared)';
+        const allFolders = [];
+        const seenFolderIds = new Set();
+        const childrenByParent = new Map();
+
+        const registerFolder = (f) => {
+          const isShortcutFolder = f.mimeType === 'application/vnd.google-apps.shortcut' &&
+            f.shortcutDetails?.targetMimeType === 'application/vnd.google-apps.folder';
+          const isFolder = f.mimeType === 'application/vnd.google-apps.folder' || isShortcutFolder;
+          if (!isFolder) return null;
+          const folderId = isShortcutFolder ? f.shortcutDetails.targetId : f.id;
+          if (!folderId) return null;
+          if (!seenFolderIds.has(folderId)) {
+            seenFolderIds.add(folderId);
+            allFolders.push({ id: folderId, name: f.name || 'Pasta', shared: !!f.shared });
+          }
+          return folderId;
+        };
+
+        const addChildRelation = (parentId, item) => {
+          if (!parentId) return;
+          if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, []);
+          childrenByParent.get(parentId).push(item);
+        };
+
+        // Passo 1: Varre todos os arquivos e pastas (com paginação completa) para montar a árvore
         for (const target of scanTargets) {
           let pageToken = null;
           let pageNum = 0;
@@ -780,7 +813,7 @@
             setDriveFeedback(`Varrendo ${target.label} (página ${pageNum}, ${allFiles.length} quadrinhos)...`, 'info');
             const params = new URLSearchParams({
               q: target.q,
-              fields,
+              fields: 'nextPageToken, files(id, name, mimeType, size, thumbnailLink, modifiedTime, shared, parents, shortcutDetails)',
               pageSize: '1000',
               spaces: 'drive',
               supportsAllDrives: 'true',
@@ -799,7 +832,6 @@
             if (!res.ok) {
               const errData = await res.json().catch(() => ({}));
               const msg = errData?.error?.message || `HTTP ${res.status}`;
-              // Se allDrives falhar em conta pessoal sem Shared Drives, não aborta os demais
               if (target.corpora === 'allDrives' && allFiles.length > 0) {
                 console.warn('Aviso allDrives:', msg);
                 break;
@@ -810,6 +842,8 @@
             const data = await res.json();
             const rawFiles = data.files || [];
             for (const f of rawFiles) {
+              registerFolder(f);
+              (f.parents || []).forEach(pid => addChildRelation(pid, f));
               if (!isComicFile(f)) continue;
               if (!seenIds.has(f.id)) {
                 seenIds.add(f.id);
@@ -818,6 +852,70 @@
             }
             pageToken = data.nextPageToken || null;
           } while (pageToken);
+        }
+
+        // Passo 2: Percorre recursivamente todas as pastas e subpastas encontradas
+        // (garante que pastas compartilhadas/aninhadas que não apareceram soltas também sejam abertas)
+        const visitedFolders = new Set();
+        const folderQueue = [...allFolders.map(f => f.id)];
+
+        const listFolderContents = async (folderId) => {
+          let pageToken = null;
+          do {
+            const params = new URLSearchParams({
+              q: `'${folderId}' in parents and trashed = false`,
+              fields,
+              pageSize: '1000',
+              supportsAllDrives: 'true',
+              includeItemsFromAllDrives: 'true'
+            });
+            if (pageToken) params.set('pageToken', pageToken);
+            const res = await fetchPageWithFallback(params);
+            if (!res.ok) break;
+            const data = await res.json();
+            for (const item of (data.files || [])) {
+              const subFolderId = registerFolder(item);
+              if (subFolderId && !visitedFolders.has(subFolderId)) {
+                folderQueue.push(subFolderId);
+              }
+              if (isComicFile(item) && !seenIds.has(item.id)) {
+                seenIds.add(item.id);
+                allFiles.push(item);
+              }
+            }
+            pageToken = data.nextPageToken || null;
+          } while (pageToken);
+        };
+
+        let folderSteps = 0;
+        while (folderQueue.length > 0 && folderSteps < 400) {
+          const folderId = folderQueue.shift();
+          if (!folderId || visitedFolders.has(folderId)) continue;
+          visitedFolders.add(folderId);
+          folderSteps++;
+
+          if (folderSteps % 10 === 0 || folderQueue.length === 0) {
+            setDriveFeedback(
+              `Abrindo pastas recursivamente (${visitedFolders.size} pastas visitadas, ${allFiles.length} PDF/CBZ/CBR)...`,
+              'info'
+            );
+          }
+
+          // Primeiro aproveita itens já carregados na árvore em memória
+          const cachedChildren = childrenByParent.get(folderId) || [];
+          for (const item of cachedChildren) {
+            const subFolderId = registerFolder(item);
+            if (subFolderId && !visitedFolders.has(subFolderId)) {
+              folderQueue.push(subFolderId);
+            }
+            if (isComicFile(item) && !seenIds.has(item.id)) {
+              seenIds.add(item.id);
+              allFiles.push(item);
+            }
+          }
+
+          // Em seguida consulta diretamente o conteúdo da pasta no Drive para não perder subpastas profundas
+          await listFolderContents(folderId);
         }
 
         allFiles.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'pt-BR', { numeric: true }));
@@ -829,7 +927,13 @@
             id: bookId,
             driveFileId: f.id,
             title: f.name.replace(/\.(pdf|cbz)$/i, ''),
-            format: (f.mimeType === 'application/x-cbz' || /\.cbz$/i.test(f.name)) ? 'cbz' : 'pdf',
+            format: (() => {
+              const mime = (f.mimeType || '').toLowerCase();
+              const name = (f.name || '').toLowerCase();
+              if (mime.includes('rar') || mime.includes('cbr') || name.endsWith('.cbr')) return 'cbr';
+              if (mime.includes('cbz') || mime.includes('comicbook+zip') || name.endsWith('.cbz')) return 'cbz';
+              return 'pdf';
+            })(),
             source: 'drive',
             shared: !!f.shared,
             size: Number(f.size || 0),
@@ -1014,6 +1118,9 @@
         all = all.filter(b => hiddens.has(b.id));
       } else {
         all = all.filter(b => !hiddens.has(b.id));
+        if (currentFilter === 'pdf') all = all.filter(b => (b.format || 'pdf') === 'pdf');
+        if (currentFilter === 'cbz') all = all.filter(b => b.format === 'cbz');
+        if (currentFilter === 'cbr') all = all.filter(b => b.format === 'cbr');
         if (currentFilter === 'favorites') all = all.filter(b => favs.has(b.id));
         if (currentFilter === 'local') all = localBooks.filter(b => !hiddens.has(b.id));
         if (currentFilter === 'drive') all = driveBooks.filter(b => !hiddens.has(b.id));
@@ -1164,6 +1271,9 @@
         }
 
         document.getElementById('reader-loading-text').textContent = 'Preparando páginas...';
+        if (book.format === 'cbr') {
+          throw new Error('Arquivos .CBR (RAR) aparecem na estante e no filtro, mas a leitura direta no navegador ainda não é suportada. Converta para .CBZ ou .PDF.');
+        }
         if (book.format === 'cbz') {
           const zip = await JSZip.loadAsync(buffer);
           const names = Object.keys(zip.files)
